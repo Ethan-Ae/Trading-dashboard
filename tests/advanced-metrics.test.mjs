@@ -192,6 +192,14 @@ test('modulation du risque : aucun risque saisi → coût nul, tout dans « non 
   assert.equal(rm.withRisk, 0); close(rm.cost, 0); assert.equal(rm.none.n, 2); assertClean(rm);
 });
 
+test('paires regroupées à l\'affichage : majuscules, sans espaces ni suffixe entre parenthèses', ()=>{
+  const ts = ['NZDCHF','NZDCHF (Add-IN)','nzdchf','EURUSD (ADDIN)',' eur usd ','SPX(Edge)','SPX','GBPJPY (oops','()',''].map((p,i)=>T(i%2?1:-1, day(i), {pair:p}));
+  const m = run(ts);
+  const keys = Object.fromEntries(m.segPair.map(s=>[s.key,s.n]));
+  assert.deepEqual(keys, { NZDCHF:3, EURUSD:2, SPX:2, GBPJPY:1, '':2 });
+  assert.ok(m.worstPairs.every(p=>!/[\s()a-z]/.test(p)));
+});
+
 test('jeu fictif complet en mode Réel : aucune valeur NaN/Infinity', ()=>{
   assertClean(run(fixture(), 'reel', 0.5));
   assertClean(run(fixture(25), 'reel', 2));

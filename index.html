@@ -4298,6 +4298,13 @@ function advSd(a){ // écart-type d'échantillon (n−1) ; null si n<2
   const m = advMean(a);
   return Math.sqrt(a.reduce((s,v)=>s+(v-m)*(v-m),0)/(a.length-1));
 }
+// Clé de regroupement d'une paire (affichage uniquement, la donnée stockée n'est pas modifiée) :
+// majuscules, sans espaces, sans suffixe entre parenthèses. « NZDCHF (Add-IN) » → NZDCHF, « SPX(Edge) » → SPX.
+function advPairKey(p){
+  if(p===null || p===undefined) return null;
+  const k = String(p).toUpperCase().replace(/\([^)]*\)?/g,'').replace(/\s+/g,'');
+  return k || null;
+}
 function advRatio(num, den){ return (num===null || den===null || !(den>0)) ? null : advFinite(num/den); }
 
 // Lignes exploitables : R numérique, ordre chronologique (date effective) → [{t, r, d}]
@@ -4449,7 +4456,7 @@ function computeAdvancedMetrics(ts, opts){
   // ── What-if (chaque ligne recalculée) ──
   const hasEvitFlag = rows.some(x=>perteEvitable(x.t)!==null);
   const hasType     = rows.some(x=>!!(x.t.type));
-  const pairKey = x => (x.t.pair && String(x.t.pair).trim()) || null;
+  const pairKey = x => advPairKey(x.t.pair);
   const pairTot = {};
   rows.forEach(x=>{ const p=pairKey(x); if(p) pairTot[p]=(pairTot[p]||0)+x.r; });
   const pairList = Object.keys(pairTot);
