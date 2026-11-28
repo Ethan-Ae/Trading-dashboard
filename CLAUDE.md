@@ -27,6 +27,8 @@ Quand on me demande de **modifier** quoi que ce soit, je ne dois **JAMAIS** supp
   `RESULT_OPTIONS`) puis **commit + push rapidement** après chaque travail.
 - **Node n'est pas installé** localement → valider via la preview (serveur statique
   Python, port 5173), pas via npm/node.
+- Tests du moteur de stats avancées (bloc `ADV-METRICS-ENGINE` d'`index.html`) :
+  `node --test tests/` (là où Node est dispo). `tests/` est exclu du déploiement (`.vercelignore`).
 
 ## i18n & devise
 

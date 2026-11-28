@@ -616,6 +616,59 @@ body.has-trial-banner .main { padding-top: 92px; }
 .charts-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 20px; }
 .chart-card-lg { grid-column: span 2; }
 
+/* ── STATISTIQUES AVANCÉES ── */
+#adv-section { margin-top: 8px; }
+.adv-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 8px 0 14px; flex-wrap: wrap; }
+.adv-title { font-size: 1.05rem; font-weight: 700; color: var(--text); letter-spacing: -.01em; }
+.adv-sub { font-size: .72rem; color: var(--text3); margin-top: 2px; }
+.adv-sub b { color: var(--orange); font-weight: 600; }
+.adv-group-title { font-size: .66rem; font-weight: 600; color: var(--text3); letter-spacing: .07em; text-transform: uppercase; margin: 6px 0 10px; }
+.adv-grid { margin-bottom: 18px; }
+.adv-grid .kpi-value { font-size: 1.35rem; }
+.adv-grid .kpi-value.adv-ci { font-size: 1.05rem; }
+.adv-card { margin-bottom: 18px; }
+.adv-roll-wrap { position: relative; height: 240px; }
+@media (max-width: 560px) { .adv-roll-wrap { height: 200px; } }
+.adv-empty { font-size: .78rem; color: var(--text3); padding: 6px 0; }
+.chart-card.adv-empty { padding: 16px 20px; margin-bottom: 18px; }
+.adv-scroll { overflow-x: auto; margin: 0 -20px -18px; }
+.adv-seg { max-height: 380px; overflow-y: auto; }
+.adv-seg .adv-table { min-width: 420px; }
+.adv-seg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 12px; margin-bottom: 18px; }
+.adv-seg-grid .adv-card { margin-bottom: 0; min-width: 0; }
+.adv-table { min-width: 560px; }
+.adv-table th.ar, .adv-table td.ar { text-align: right; }
+.adv-table td { font-family: 'JetBrains Mono','SF Mono',Menlo,monospace; font-size: .76rem; white-space: nowrap; }
+.adv-table td:first-child { font-family: inherit; font-size: .78rem; color: var(--text); }
+.adv-table td.pos { color: var(--green); }
+.adv-table td.neg { color: var(--red); }
+.adv-table tr.adv-ref td { background: rgba(255,159,10,.06); }
+.adv-table tr.adv-low td { opacity: .42; }
+.adv-delta { display: block; font-size: .64rem; opacity: .9; }
+.adv-delta.pos { color: var(--green); }
+.adv-delta.neg { color: var(--red); }
+.adv-mod-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 4px 0 8px; }
+.adv-verdict { font-size: .76rem; color: var(--text2); line-height: 1.5; margin-bottom: 12px; }
+.adv-verdict b { color: var(--text); }
+.adv-good { color: var(--green) !important; }
+.adv-bad { color: var(--red) !important; }
+.adv-warn { color: var(--orange) !important; }
+.kpi-sub b { font-weight: 600; color: var(--text2); }
+.adv-i { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: 6px; vertical-align: 1px;
+  border-radius: 50%; border: 1px solid var(--text3); color: var(--text3); font: italic 600 .58rem Georgia, serif; cursor: help; user-select: none; }
+.adv-i:hover, .adv-i:focus { color: var(--orange); border-color: var(--orange); outline: none; }
+.adv-tip-box { position: fixed; z-index: 10000; display: none; max-width: min(320px, calc(100vw - 16px)); padding: 10px 12px;
+  background: #1c1c1e; border: 1px solid #3a3a3c; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.55);
+  font-size: .74rem; line-height: 1.5; color: var(--text2); text-transform: none; letter-spacing: 0; font-weight: 400; }
+.adv-tip-box.show { display: block; }
+.adv-tip-box b { color: var(--text); font-weight: 600; }
+.adv-tip-box hr { border: 0; border-top: 1px solid var(--sep); margin: 8px 0; }
+.adv-f { font-family: 'JetBrains Mono','SF Mono',Menlo,monospace; font-size: .7rem; color: var(--orange); white-space: normal; }
+@media (max-width: 560px) {
+  .adv-grid .kpi-value { font-size: 1.15rem; }
+  .adv-scroll { margin: 0 -14px -14px; }
+}
+
 /* ── HEATMAP MENSUELLE ── */
 .heatmap-wrap { overflow-x: auto; }
 .heatmap-grid { display: grid; grid-template-columns: 54px repeat(12, minmax(58px, 1fr)) 68px; gap: 4px; min-width: 820px; }
@@ -1480,6 +1533,8 @@ body.no-scroll { overflow: hidden; }
       <div class="heatmap-wrap"><div id="heatmap-grid" class="heatmap-grid"></div></div>
     </div>
   </div>
+  <!-- Statistiques avancées (Sharpe, SQN, what-if, segmentation…) — rendu par renderAdvancedMetrics() -->
+  <div id="adv-section"></div>
 </div>
 
 <!-- ══════════ TRADES ══════════ -->
@@ -4168,10 +4223,9 @@ function calcStats(ts){
   const avgWin  = wins.length   ? winR/wins.length    : 0;
   const avgLoss = losses.length ? lossR/losses.length : 0;
   const pf = lossR>0 ? winR/lossR : winR;
-  // Expectancy (R/trade) = WR × gain moyen − (1−WR) × perte moyenne, sur trades notés (gagnants+perdants)
-  const wr = graded ? wins.length/graded : 0;
-  const expectancy = graded ? (wr*avgWin - (1-wr)*avgLoss) : 0;
-  // Sharpe ratio (par trade, en R) = moyenne des R / écart-type des R (échantillon). Pas d'annualisation, taux sans risque = 0.
+  // Expectancy (R/trade) = R moyen = Total R / N trades avec R (BE inclus)
+  const expectancy = withR.length ? totalR/withR.length : 0;
+  // Sharpe / trade (en R) = R moyen / écart-type des R (échantillon). Non annualisé, taux sans risque = 0.
   const rs = withR.map(rrfNum);
   let sharpe = null;
   if (rs.length >= 2){
@@ -4218,6 +4272,224 @@ function calcMaxDD(ts){
   });
   return +maxDD.toFixed(2);
 }
+
+// ADV-METRICS-ENGINE-START ═══════════════════════════════════════════════
+//  MÉTRIQUES AVANCÉES — moteur pur (aucune écriture, aucun accès réseau).
+//  Entrée : trades DÉJÀ filtrés (journal sélectionné + trades pris).
+//  Le R de chaque trade est lu via displayR() → respecte le toggle Brut/Réel
+//  (Réel = R × risque% du trade ÷ RISK_PER_R de l'utilisateur).
+//  Toute valeur non calculable vaut null (affichée « — » par l'UI) : jamais NaN/Infinity.
+// ═════════════════════════════════════════════════════════════════════════
+const ADV_MIN_SEGMENT = 10;     // segment < 10 trades = non significatif
+const ADV_ROLL_WINDOW = 30;     // fenêtre de l'expectancy glissante
+const ADV_SQN_CAP     = 100;    // Van Tharp : N plafonné à 100
+const ADV_MIN_SPAN_DAYS = 30;   // historique minimal pour annualiser le Sharpe
+const ADV_DAY_MS = 86400000;
+
+function advFinite(v){ return (typeof v==='number' && Number.isFinite(v)) ? v : null; }
+function advDayIdx(iso){
+  if(!iso || typeof iso!=='string') return null;
+  const d = new Date(iso.slice(0,10)+'T00:00:00Z');
+  return isNaN(d.getTime()) ? null : Math.round(d.getTime()/ADV_DAY_MS);
+}
+function advMean(a){ return a.length ? a.reduce((s,v)=>s+v,0)/a.length : null; }
+function advSd(a){ // écart-type d'échantillon (n−1) ; null si n<2
+  if(a.length<2) return null;
+  const m = advMean(a);
+  return Math.sqrt(a.reduce((s,v)=>s+(v-m)*(v-m),0)/(a.length-1));
+}
+function advRatio(num, den){ return (num===null || den===null || !(den>0)) ? null : advFinite(num/den); }
+
+// Lignes exploitables : R numérique, ordre chronologique (date effective) → [{t, r, d}]
+function advRows(ts, valFn){
+  const f = valFn || displayR;
+  return (ts||[]).map(t=>({ t, r:f(t), d:(getTradeDate(t)||'') }))
+    .filter(x=>typeof x.r==='number' && Number.isFinite(x.r))
+    .sort((a,b)=>a.d.localeCompare(b.d));
+}
+
+// Drawdown max sur l'équity additive (Σ R, sans compounding) + durée de l'épisode
+// (du pic précédent jusqu'au retour à ce pic, ou jusqu'au dernier trade si pas encore récupéré).
+function advDrawdown(rows){
+  let eq=0, peak=0, peakIdx=-1, maxDD=0, ddStart=-1, ddTrough=-1;
+  rows.forEach((x,i)=>{
+    eq += x.r;
+    if(eq>=peak){ peak=eq; peakIdx=i; }
+    const dd = peak-eq;
+    if(dd>maxDD+1e-12){ maxDD=dd; ddStart=peakIdx; ddTrough=i; }
+  });
+  if(!(maxDD>1e-12)) return { maxDD:0, trades:null, days:null, recovered:true, from:null, to:null };
+  let eq2=0, peakVal=(ddStart<0?0:null), endIdx=-1;
+  rows.forEach((x,i)=>{
+    eq2+=x.r;
+    if(i===ddStart) peakVal=eq2;
+    if(i>ddTrough && endIdx<0 && peakVal!==null && eq2>=peakVal-1e-9) endIdx=i;
+  });
+  const recovered = endIdx>=0;
+  const last = recovered ? endIdx : rows.length-1;
+  const from = ddStart>=0 ? rows[ddStart].d : (rows[0].d||null);
+  const d0 = advDayIdx(from), d1 = advDayIdx(rows[last].d);
+  return { maxDD, trades:last-ddStart, days:(d0!==null&&d1!==null)?Math.max(0,d1-d0):null,
+           recovered, from, to:rows[last].d||null };
+}
+
+// Pire série de pertes consécutives (0R ignorés, un gain casse la série). Égalité → la plus coûteuse.
+function advWorstLossStreak(rows){
+  let best={n:0,r:0}, cur={n:0,r:0};
+  rows.forEach(x=>{
+    if(x.r<0){ cur={n:cur.n+1, r:cur.r+x.r}; if(cur.n>best.n || (cur.n===best.n && cur.r<best.r)) best=cur; }
+    else if(x.r>0){ cur={n:0,r:0}; }
+  });
+  return best;
+}
+
+// Statistiques de base (réutilisées par what-if et segments)
+function advCore(rows){
+  const R = rows.map(x=>x.r);
+  const n = R.length;
+  const wins = R.filter(v=>v>0), losses = R.filter(v=>v<0);
+  const winSum = wins.reduce((s,v)=>s+v,0), lossSum = -losses.reduce((s,v)=>s+v,0);
+  const graded = wins.length+losses.length;
+  const mean = advMean(R), sd = advSd(R);
+  const avgWin = wins.length ? winSum/wins.length : null;
+  const avgLoss = losses.length ? lossSum/losses.length : null;
+  const wr = graded ? wins.length/graded : null;
+  return {
+    n, totalR: R.reduce((s,v)=>s+v,0), mean, sd,
+    wins: wins.length, losses: losses.length, be: n-graded,
+    winRate: wr===null ? null : wr*100,
+    avgWin, avgLoss,
+    pf: advRatio(winSum, losses.length ? lossSum : null),          // null si aucune perte
+    sqn: (sd && sd>0) ? advFinite(Math.sqrt(Math.min(n,ADV_SQN_CAP))*mean/sd) : null,
+    sqnRaw: (sd && sd>0) ? advFinite(Math.sqrt(n)*mean/sd) : null,
+    expDecomp: wr===null ? null : wr*(avgWin||0) - (1-wr)*(avgLoss||0),  // hors BE
+    maxDD: n ? advDrawdown(rows).maxDD : null,
+  };
+}
+
+function advSqnLabel(v){ return v===null ? null : v<1.6 ? 'weak' : v<2 ? 'avg' : v<3 ? 'good' : v<5 ? 'exc' : 'top'; }
+
+// Coût de la modulation du risque = Σ R Réel − Σ R Brut (indépendant du toggle).
+// Groupes : risque% > référence, = référence, < référence, non saisi (pondération 1).
+function advRiskModulation(ts, refPct){
+  const ref = (typeof refPct==='number' && refPct>0) ? refPct : null;
+  if(ref===null) return null;
+  const g = { above:[], at:[], below:[], none:[] };
+  let brut=0, reel=0, n=0;
+  (ts||[]).forEach(t=>{
+    const r = rrfNum(t); if(r===null) return;
+    const pct = riskPctOf(t);
+    const valid = pct!==null && Number.isFinite(pct) && pct>0;
+    const w = valid ? pct/ref : 1;
+    brut += r; reel += r*w; n++;
+    const k = !valid ? 'none' : Math.abs(pct-ref)<1e-9 ? 'at' : pct>ref ? 'above' : 'below';
+    g[k].push({ r, rw:r*w, pct: valid?pct:null });
+  });
+  const grp = a => ({ n:a.length, avgBrut:advMean(a.map(x=>x.r)), avgReel:advMean(a.map(x=>x.rw)),
+                      avgRisk: a.length && a[0].pct!==null ? advMean(a.map(x=>x.pct)) : null,
+                      contrib: a.reduce((s,x)=>s+(x.rw-x.r),0) });
+  return { ref, n, brut, reel, cost: reel-brut, withRisk: n-g.none.length,
+           above:grp(g.above), at:grp(g.at), below:grp(g.below), none:grp(g.none) };
+}
+
+function computeAdvancedMetrics(ts, opts){
+  opts = opts || {};
+  const rows = advRows(ts, opts.valFn);
+  const c = advCore(rows);
+  const R = rows.map(x=>x.r);
+  const out = { ...c };
+  const enough = c.n>=2 && c.sd!==null && c.sd>0;    // dispersion calculable
+
+  // ── Sharpe / Sortino (par trade) ──
+  out.sharpeTrade = enough ? advFinite(c.mean/c.sd) : null;
+  const dd = c.n ? Math.sqrt(R.reduce((s,v)=>s+Math.min(v,0)**2,0)/c.n) : 0;   // downside deviation
+  out.downsideDev = c.n ? dd : null;
+  out.sortinoTrade = (c.n>=2 && dd>0) ? advFinite(c.mean/dd) : null;
+
+  // ── Sharpe annualisé : trades des 12 mois glissants, ancrés sur le dernier trade ──
+  const firstD = rows.length ? advDayIdx(rows[0].d) : null;
+  const lastD  = rows.length ? advDayIdx(rows[rows.length-1].d) : null;
+  const spanDays = (firstD!==null && lastD!==null) ? lastD-firstD : null;
+  out.spanDays = spanDays; out.tradesPerYear = null; out.annualExtrapolated = false; out.sharpeAnnual = null;
+  if(out.sharpeTrade!==null && spanDays!==null && spanDays>=ADV_MIN_SPAN_DAYS){
+    if(spanDays>=365){
+      out.tradesPerYear = rows.filter(x=>{ const di=advDayIdx(x.d); return di!==null && di>lastD-365; }).length;
+    } else {
+      out.annualExtrapolated = true;
+      out.tradesPerYear = c.n/spanDays*365;
+    }
+    out.sharpeAnnual = advFinite(out.sharpeTrade*Math.sqrt(out.tradesPerYear));
+  }
+
+  // ── Robustesse de l'edge ──
+  out.sqnLabel = advSqnLabel(c.sqn);
+  out.beWinRate = (c.avgWin!==null && c.avgLoss!==null && (c.avgWin+c.avgLoss)>0)
+    ? c.avgLoss/(c.avgWin+c.avgLoss)*100 : null;                  // nécessite ≥1 gain et ≥1 perte
+  out.wrMargin = (out.beWinRate!==null && c.winRate!==null) ? c.winRate-out.beWinRate : null;
+  out.ciLow = null; out.ciHigh = null;
+  if(enough){ const h=1.96*c.sd/Math.sqrt(c.n); out.ciLow=c.mean-h; out.ciHigh=c.mean+h; }
+  const topN = Math.min(10, c.n);
+  out.topN = topN;
+  out.top10R = c.n ? R.slice().sort((a,b)=>b-a).slice(0,topN).reduce((s,v)=>s+v,0) : null;
+  out.concentration = (c.n>topN && c.totalR>0) ? out.top10R/c.totalR*100 : null;   // peut dépasser 100 %
+
+  // ── Risque ──
+  out.dd = c.n ? advDrawdown(rows) : null;
+  out.recoveryFactor = (out.dd && out.dd.maxDD>0) ? advFinite(c.totalR/out.dd.maxDD) : null;
+  out.worstStreak = c.n ? advWorstLossStreak(rows) : null;
+
+  // ── Tendance : expectancy glissante (fenêtre 30) ──
+  out.rolling = [];
+  if(R.length>=ADV_ROLL_WINDOW){
+    let s = R.slice(0,ADV_ROLL_WINDOW).reduce((a,v)=>a+v,0);
+    out.rolling.push(s/ADV_ROLL_WINDOW);
+    for(let i=ADV_ROLL_WINDOW;i<R.length;i++){ s += R[i]-R[i-ADV_ROLL_WINDOW]; out.rolling.push(s/ADV_ROLL_WINDOW); }
+  }
+
+  // ── What-if (chaque ligne recalculée) ──
+  const hasEvitFlag = rows.some(x=>perteEvitable(x.t)!==null);
+  const hasType     = rows.some(x=>!!(x.t.type));
+  const pairKey = x => (x.t.pair && String(x.t.pair).trim()) || null;
+  const pairTot = {};
+  rows.forEach(x=>{ const p=pairKey(x); if(p) pairTot[p]=(pairTot[p]||0)+x.r; });
+  const pairList = Object.keys(pairTot);
+  const worstPairs = pairList.length>3 ? Object.entries(pairTot).sort((a,b)=>a[1]-b[1]).slice(0,3).map(e=>e[0]) : [];
+  const filters = {
+    noEvit:  { active: hasEvitFlag, fn: x => !(x.r<0 && perteEvitable(x.t)==='oui') },
+    noTech:  { active: hasType,     fn: x => x.t.type!=='100% Technique' },
+    noWorst: { active: worstPairs.length===3, fn: x => !worstPairs.includes(pairKey(x)) },
+  };
+  out.worstPairs = worstPairs;
+  out.whatIf = [{ key:'ref', available:true, removed:0, ...c }];
+  ['noEvit','noTech','noWorst'].forEach(k=>{
+    const f = filters[k];
+    if(!f.active){ out.whatIf.push({ key:k, available:false }); return; }
+    const sub = rows.filter(f.fn);
+    out.whatIf.push({ key:k, available:true, removed:rows.length-sub.length, ...advCore(sub) });
+  });
+  const act = Object.keys(filters).filter(k=>filters[k].active);
+  if(act.length>=2){
+    const sub = rows.filter(x=>act.every(k=>filters[k].fn(x)));
+    out.whatIf.push({ key:'all', available:true, combined:act, removed:rows.length-sub.length, ...advCore(sub) });
+  } else out.whatIf.push({ key:'all', available:false });
+
+  // ── Segmentation (triée par Total R décroissant) ──
+  const seg = keyFn => {
+    const g = {};
+    rows.forEach(x=>{ const k=keyFn(x); (g[k]=g[k]||[]).push(x); });
+    return Object.entries(g).map(([k,rs])=>({ key:k, ...advCore(rs), significant: rs.length>=ADV_MIN_SEGMENT }))
+      .sort((a,b)=>b.totalR-a.totalR);
+  };
+  out.segType = hasType ? seg(x=>x.t.type||'') : [];
+  out.segPair = pairList.length ? seg(x=>pairKey(x)||'') : [];
+  out.segDay  = seg(x=>{ const di=advDayIdx(x.d); return di===null ? '' : String(new Date(di*ADV_DAY_MS).getUTCDay()); });
+  out.hasEvitFlag = hasEvitFlag; out.hasType = hasType;
+
+  // ── Modulation du risque (toujours Brut vs Réel) ──
+  out.riskMod = advRiskModulation(ts, opts.refPct!==undefined ? opts.refPct : RISK_PER_R);
+  return out;
+}
+// ADV-METRICS-ENGINE-END ═════════════════════════════════════════════════
 
 // ───────────────────────────────────────────
 //  DISCIPLINE & INSIGHTS
@@ -4371,8 +4643,6 @@ function renderOverview(){
     <div class="kpi"><div class="kpi-label">Total R</div><div class="kpi-value ${s.totalR>=0?'pos':'neg'}">${s.totalR>0?'+':''}${s.totalR}R</div>${totalRMoney!==null?`<div class="kpi-sub" style="font-family:'JetBrains Mono','SF Mono',Menlo,monospace">${formatMoney(totalRMoney)}</div>`:''}</div>
     <div class="kpi"><div class="kpi-label">${L('R moyen/trade','Avg R/trade')}</div><div class="kpi-value ${s.avgR>=0?'pos':'neg'}">${s.avgR>0?'+':''}${s.avgR}R</div></div>
     <div class="kpi"><div class="kpi-label">Profit Factor</div><div class="kpi-value ora">${s.pf}</div></div>
-    <div class="kpi"><div class="kpi-label">Expectancy</div><div class="kpi-value ${s.expectancy>=0?'pos':'neg'}">${s.expectancy>0?'+':''}${s.expectancy}R</div><div class="kpi-sub">${L('WR × gain moy. − LR × perte moy.','WR × avg win − LR × avg loss')}</div></div>
-    <div class="kpi"><div class="kpi-label">Sharpe Ratio</div><div class="kpi-value ${s.sharpe===null?'':s.sharpe>=0?'pos':'neg'}">${s.sharpe===null?'—':s.sharpe}</div><div class="kpi-sub">${L('R moyen ÷ écart-type (par trade)','avg R ÷ std dev (per trade)')}</div></div>
     <div class="kpi"><div class="kpi-label">Avg Win</div><div class="kpi-value pos">+${s.avgWin}R</div></div>
     <div class="kpi"><div class="kpi-label">Avg Loss</div><div class="kpi-value neg">-${s.avgLoss}R</div></div>
     <div class="kpi"><div class="kpi-label">${L('Drawdown Max','Max Drawdown')}</div><div class="kpi-value ${s.maxDD>0?'neg':''}">${s.maxDD>0?'-':''}${s.maxDD}R</div><div class="kpi-sub">${L('plus forte baisse depuis un sommet','largest drop from a peak')}</div></div>
@@ -4506,6 +4776,296 @@ function renderOverview(){
   });
 
   renderMonthlyHeatmap(ts);
+  // Statistiques avancées : isolées dans un try/catch pour ne jamais casser le reste du dashboard
+  try { renderAdvancedMetrics(ts); } catch(e){ console.error('[Stats avancées]', e); const a=document.getElementById('adv-section'); if(a) a.innerHTML=''; }
+}
+
+// ───────────────────────────────────────────
+//  STATISTIQUES AVANCÉES — rendu (vue d'ensemble)
+//  Lecture seule : calculs front sur les trades déjà chargés, aucune écriture.
+// ───────────────────────────────────────────
+// Infobulles : registre id → HTML + une seule bulle flottante (survol, focus clavier, tap mobile)
+// Les ids sont préfixés par section (ns) : re-rendre une section ne vide que ses propres infobulles.
+let ADV_TIPS = {};
+let advTipSeq = 0;
+let advTipNs = 'adv';
+function advTipReset(ns){ advTipNs = ns; Object.keys(ADV_TIPS).forEach(k=>{ if(k.startsWith(ns+'-')) delete ADV_TIPS[k]; }); }
+function advTip(html){
+  const id = advTipNs + '-' + (++advTipSeq);
+  ADV_TIPS[id] = html;
+  return `<span class="adv-i" tabindex="0" role="button" aria-label="${L('Explication','Explanation')}" data-adv-tip="${id}">i</span>`;
+}
+const ADV_NODATA = () => L('<b>Pas assez de données</b> pour calculer cette métrique.','<b>Not enough data</b> to compute this metric.');
+let advTipPinned = null;
+function advTipBox(){
+  let b = document.getElementById('adv-tip-box');
+  if(!b){ b = document.createElement('div'); b.id='adv-tip-box'; b.className='adv-tip-box'; b.setAttribute('role','tooltip'); document.body.appendChild(b); }
+  return b;
+}
+function advShowTip(el){
+  const html = ADV_TIPS[el.getAttribute('data-adv-tip')];
+  if(!html) return;
+  const b = advTipBox();
+  b.innerHTML = html; b.classList.add('show');
+  const r = el.getBoundingClientRect(), w = b.offsetWidth, h = b.offsetHeight, pad = 8;
+  let left = Math.min(Math.max(pad, r.left + r.width/2 - w/2), window.innerWidth - w - pad);
+  let top = r.bottom + 8;
+  if(top + h > window.innerHeight - pad) top = Math.max(pad, r.top - h - 8);
+  b.style.left = left+'px'; b.style.top = top+'px';
+}
+function advHideTip(){ const b=document.getElementById('adv-tip-box'); if(b) b.classList.remove('show'); advTipPinned=null; }
+(function initAdvTips(){
+  if(typeof document==='undefined') return;
+  const tipEl = e => e.target && e.target.closest ? e.target.closest('[data-adv-tip]') : null;
+  document.addEventListener('mouseover', e=>{ const el=tipEl(e); if(el && !advTipPinned) advShowTip(el); });
+  document.addEventListener('mouseout',  e=>{ const el=tipEl(e); if(el && !advTipPinned) advHideTip(); });
+  document.addEventListener('focusin',   e=>{ const el=tipEl(e); if(el) advShowTip(el); });
+  document.addEventListener('focusout',  e=>{ if(tipEl(e)) advHideTip(); });
+  document.addEventListener('click', e=>{
+    const el=tipEl(e);
+    if(el){ e.stopPropagation(); if(advTipPinned===el){ advHideTip(); } else { advShowTip(el); advTipPinned=el; } return; }
+    if(advTipPinned && !(e.target.closest && e.target.closest('#adv-tip-box'))) advHideTip();
+  }, true);
+  window.addEventListener('scroll', ()=>advHideTip(), true);
+  document.addEventListener('keydown', e=>{ if(e.key==='Escape') advHideTip(); });
+})();
+
+// Formatage sûr : null / non fini → « — »
+function advNum(v, d=2){ return (typeof v==='number' && Number.isFinite(v)) ? v.toFixed(d) : null; }
+function advSigned(v, d=2, unit=''){ const s=advNum(v,d); return s===null ? null : (v>0?'+':'')+s+unit; }
+function advKpi({label, value, cls='', sub='', tip=''}){
+  const missing = value===null || value===undefined;
+  const tipHtml = missing ? (tip ? tip+'<hr>'+ADV_NODATA() : ADV_NODATA()) : tip;
+  return `<div class="kpi"><div class="kpi-label">${label}${tipHtml?advTip(tipHtml):''}</div>`
+    + `<div class="kpi-value ${missing?'':cls}">${missing?'—':value}</div>`
+    + (sub && !missing ? `<div class="kpi-sub">${sub}</div>` : '') + `</div>`;
+}
+const advF = s => `<span class="adv-f">${s}</span>`;
+function advDateFmt(iso){ if(!iso) return '—'; const [y,m,d]=iso.slice(0,10).split('-'); return currentLang==='en' ? `${m}/${d}/${y.slice(2)}` : `${d}.${m}.${y.slice(2)}`; }
+function advSqnText(k){
+  return ({weak:L('faible','weak'), avg:L('moyen','average'), good:L('bon','good'), exc:L('excellent','excellent'), top:L('exceptionnel','exceptional')})[k] || '';
+}
+
+function renderAdvancedMetrics(ts){
+  const el = document.getElementById('adv-section');
+  if(!el) return;
+  advTipReset('adv'); advHideTip();
+  const m = computeAdvancedMetrics(ts);
+  const reel = EQ_MODE==='reel';
+  const modeTxt = reel ? L(`Réel (1R = ${RISK_PER_R} %)`,`Real (1R = ${RISK_PER_R}%)`) : L('Brut','Raw');
+  const reelNote = reel ? L(' En mode Réel, chaque R est pondéré par le risque % du trade ÷ ton réglage « 1R = X % ».',' In Real mode, each R is weighted by the trade\'s risk % ÷ your "1R = X %" setting.') : '';
+
+  const head = `<div class="adv-head">
+      <div><div class="adv-title">${L('Statistiques avancées','Advanced statistics')}</div>
+      <div class="adv-sub">${L('Calculées sur les trades pris du journal affiché','Computed on taken trades of the selected journal')} · ${L('mode','mode')} <b>${modeTxt}</b></div></div>
+      <div class="eq-mode-toggle">
+        <button type="button" class="eq-mode-btn${reel?' active':''}" data-mode="reel" onclick="setEqMode('reel')">${L('Réel','Real')}</button>
+        <button type="button" class="eq-mode-btn${!reel?' active':''}" data-mode="brut" onclick="setEqMode('brut')">${L('Brut','Raw')}</button>
+      </div></div>`;
+  if(!m.n){
+    el.innerHTML = head + `<div class="chart-card adv-empty">— ${L('Pas assez de données : aucun trade clôturé avec un R final dans ce journal.','Not enough data: no closed trade with a final R in this journal.')}</div>`;
+    return;
+  }
+
+  // ── 1. Performance ajustée au risque ──
+  const sharpeAnnSub = m.sharpeAnnual===null ? '' : m.annualExtrapolated
+    ? L(`≈ ${Math.round(m.tradesPerYear)} trades/an · <b class="adv-warn">extrapolé</b> (${m.spanDays} j d'historique)`,`≈ ${Math.round(m.tradesPerYear)} trades/yr · <b class="adv-warn">extrapolated</b> (${m.spanDays} days of history)`)
+    : L(`${m.tradesPerYear} trades sur 12 mois glissants`,`${m.tradesPerYear} trades over the last 12 months`);
+  const perf = [
+    advKpi({ label:'Expectancy', value:advSigned(m.mean,2,'R'), cls:m.mean>=0?'pos':'neg',
+      sub:L(`R moyen par trade · ${m.n} trade${m.n>1?'s':''}`,`avg R per trade · ${m.n} trade${m.n>1?'s':''}`),
+      tip:L(`<b>Expectancy</b> = R moyen = ${advF('Total R ÷ N trades')} (BE inclus).<br>Ce que tu gagnes en moyenne par trade, en R.`
+            +`<br><br>Décomposition : ${advF('WR × gain moy. − LR × perte moy.')} = <b>${advSigned(m.expDecomp,3,'R')||'—'}</b>. Elle <b>exclut les BE</b>, d'où un léger écart possible.${reelNote}`,
+            `<b>Expectancy</b> = average R = ${advF('Total R ÷ N trades')} (BE included).<br>What you make on average per trade, in R.`
+            +`<br><br>Breakdown: ${advF('WR × avg win − LR × avg loss')} = <b>${advSigned(m.expDecomp,3,'R')||'—'}</b>. It <b>excludes BE trades</b>, hence a possible small gap.${reelNote}`) }),
+    advKpi({ label:L('Sharpe / trade','Sharpe / trade'), value:advNum(m.sharpeTrade,2), cls:m.sharpeTrade>=0?'pos':'neg',
+      sub:L('R moyen ÷ écart-type','avg R ÷ std dev'),
+      tip:L(`${advF('R moyen ÷ écart-type des R')} (taux sans risque = 0).<br>Rendement par unité de volatilité, trade par trade. Au-dessus de 0.2 / trade c'est solide ; proche de 0, l'edge est noyé dans le bruit.${reelNote}`,
+            `${advF('avg R ÷ std dev of R')} (risk-free rate = 0).<br>Return per unit of volatility, per trade. Above 0.2 / trade is solid; near 0, the edge is lost in the noise.${reelNote}`) }),
+    advKpi({ label:L('Sharpe annualisé','Annualized Sharpe'), value:advNum(m.sharpeAnnual,2), cls:m.sharpeAnnual>=1?'pos':m.sharpeAnnual>=0?'ora':'neg',
+      sub:sharpeAnnSub,
+      tip:L(`${advF('Sharpe/trade × √(trades sur 12 mois)')}, 12 mois glissants ancrés sur le <b>dernier trade du journal</b>.<br>Si l'historique fait moins de 365 jours, le nombre de trades/an est <b>extrapolé</b> : ${advF('N ÷ jours × 365')}. Il faut au moins ${ADV_MIN_SPAN_DAYS} jours d'historique.<br>Repères : &lt; 1 faible, 1–2 bon, &gt; 2 très bon.`,
+            `${advF('Sharpe/trade × √(trades over 12 months)')}, rolling 12 months anchored on the <b>journal's last trade</b>.<br>If history is under 365 days, trades/year is <b>extrapolated</b>: ${advF('N ÷ days × 365')}. Requires at least ${ADV_MIN_SPAN_DAYS} days of history.<br>Benchmarks: &lt; 1 weak, 1–2 good, &gt; 2 very good.`) }),
+    advKpi({ label:L('Sortino / trade','Sortino / trade'), value:advNum(m.sortinoTrade,2), cls:m.sortinoTrade>=0?'pos':'neg',
+      sub:L('ne pénalise que la volatilité baissière','penalizes downside volatility only'),
+      tip:L(`${advF('R moyen ÷ √(moyenne de min(R,0)²)')} sur tous les trades.<br>Comme le Sharpe, mais seules les pertes comptent comme « risque » : les gros gains ne te pénalisent pas. Nécessite au moins une perte.${reelNote}`,
+            `${advF('avg R ÷ √(mean of min(R,0)²)')} over all trades.<br>Like Sharpe, but only losses count as "risk": big wins don't penalize you. Requires at least one loss.${reelNote}`) }),
+  ].join('');
+
+  // ── 2. Robustesse de l'edge ──
+  const ciNeg = m.ciLow!==null && m.ciLow<0;
+  const conc = m.concentration===null ? null : m.concentration>100 ? '&gt; 100 %' : advNum(m.concentration,0)+' %';
+  const robust = [
+    advKpi({ label:L('SQN (N plafonné à 100)','SQN (N capped at 100)'), value:advNum(m.sqn,2),
+      cls: m.sqn===null?'':m.sqn>=2?'pos':m.sqn>=1.6?'ora':'neg', sub:advSqnText(m.sqnLabel),
+      tip:L(`<b>System Quality Number</b> (Van Tharp) = ${advF('√min(N,100) × R moyen ÷ écart-type')}.<br>Échelle : &lt; 1.6 faible · 1.6–2 moyen · 2–3 bon · 3–5 excellent · &gt; 5 exceptionnel. N est plafonné à 100 car l'échelle est calibrée ainsi.<br><br>Valeur non plafonnée (N = ${m.n}) : <b>${advNum(m.sqnRaw,2)||'—'}</b>.`,
+            `<b>System Quality Number</b> (Van Tharp) = ${advF('√min(N,100) × avg R ÷ std dev')}.<br>Scale: &lt; 1.6 weak · 1.6–2 average · 2–3 good · 3–5 excellent · &gt; 5 exceptional. N is capped at 100 because the scale is calibrated that way.<br><br>Uncapped value (N = ${m.n}): <b>${advNum(m.sqnRaw,2)||'—'}</b>.`) }),
+    advKpi({ label:L('Win rate de breakeven','Breakeven win rate'), value:m.beWinRate===null?null:advNum(m.beWinRate,1)+' %',
+      cls: m.wrMargin===null?'':m.wrMargin>=0?'pos':'neg',
+      sub: m.wrMargin===null?'':L(`marge : <b>${advSigned(m.wrMargin,1)} pts</b> (WR ${advNum(m.winRate,1)} %)`,`margin: <b>${advSigned(m.wrMargin,1)} pts</b> (WR ${advNum(m.winRate,1)}%)`),
+      tip:L(`${advF('|perte moy.| ÷ (gain moy. + |perte moy.|)')}.<br>Le win rate minimum pour ne pas perdre d'argent avec tes gains et pertes moyens actuels. La <b>marge</b> = ${advF('WR actuel − WR breakeven')}, en points : plus elle est grande, plus ton edge résiste à une baisse de réussite. Nécessite au moins un gain et une perte.`,
+            `${advF('|avg loss| ÷ (avg win + |avg loss|)')}.<br>The minimum win rate needed not to lose money with your current average win and loss. <b>Margin</b> = ${advF('current WR − breakeven WR')}, in points: the bigger, the more your edge survives a drop in hit rate. Requires at least one win and one loss.`) }),
+    advKpi({ label:L('IC 95 % de l\'expectancy','95% CI of expectancy'),
+      value: m.ciLow===null?null:`[${advSigned(m.ciLow,2)} ; ${advSigned(m.ciHigh,2)}]R`, cls: ciNeg?'neg adv-ci':'pos adv-ci',
+      sub: ciNeg ? L('<b class="adv-bad">borne basse &lt; 0 : edge pas encore démontré</b>','<b class="adv-bad">lower bound &lt; 0: edge not yet proven</b>') : L('borne basse &gt; 0 : edge statistiquement positif','lower bound &gt; 0: statistically positive edge'),
+      tip:L(`${advF('R moyen ± 1.96 × écart-type ÷ √N')}.<br>Fourchette dans laquelle se trouve ta « vraie » expectancy avec 95 % de confiance. Si la borne basse est négative, on ne peut pas exclure que ton edge soit nul ou négatif : il faut plus de trades ou une meilleure expectancy.`,
+            `${advF('avg R ± 1.96 × std dev ÷ √N')}.<br>Range containing your "true" expectancy with 95% confidence. If the lower bound is negative, a zero or negative edge cannot be ruled out: you need more trades or a better expectancy.`) }),
+    advKpi({ label:L('Concentration (top 10)','Concentration (top 10)'), value:conc, cls:m.concentration>60?'ora':'',
+      sub: m.top10R===null?'':L(`les 10 meilleurs trades = ${advSigned(m.top10R,2,'R')}`,`10 best trades = ${advSigned(m.top10R,2,'R')}`),
+      tip:L(`${advF('Σ R des 10 meilleurs trades ÷ Total R')}.<br>Part de ton résultat qui dépend de quelques gros gagnants. Élevée = résultat fragile (rater un seul de ces trades change tout).<br><b>&gt; 100 %</b> signifie que tous les autres trades réunis sont perdants. Non calculée si le Total R ≤ 0 ou s'il y a 10 trades ou moins.`,
+            `${advF('Σ R of the 10 best trades ÷ Total R')}.<br>Share of your result that relies on a few big winners. High = fragile result (missing one of those trades changes everything).<br><b>&gt; 100%</b> means all the other trades combined are losing. Not computed if Total R ≤ 0 or with 10 trades or fewer.`) }),
+    advKpi({ label:L('Écart-type des R','Std dev of R'), value:m.sd===null?null:advNum(m.sd,2)+'R',
+      sub:L('dispersion des résultats','spread of outcomes'),
+      tip:L(`Écart-type d'échantillon : ${advF('√(Σ(R − R moyen)² ÷ (N − 1))')}.<br>Mesure à quel point tes résultats varient d'un trade à l'autre. Sert au Sharpe, au SQN et à l'intervalle de confiance.${reelNote}`,
+            `Sample standard deviation: ${advF('√(Σ(R − avg R)² ÷ (N − 1))')}.<br>How much your results vary from one trade to the next. Used by Sharpe, SQN and the confidence interval.${reelNote}`) }),
+  ].join('');
+
+  // ── 3. Risque ──
+  const ddNote = L(' Calculé sur la somme cumulée des R'+(reel?' pondérés par le risque':'')+', <b>sans compounding</b>.',' Computed on the cumulative sum of R'+(reel?' weighted by risk':'')+', <b>without compounding</b>.');
+  const dd = m.dd || {};
+  const risk = [
+    advKpi({ label:'Recovery factor', value:advNum(m.recoveryFactor,2), cls:m.recoveryFactor>=2?'pos':m.recoveryFactor>=0?'ora':'neg',
+      sub:L(`Total R ${advSigned(m.totalR,2,'R')} ÷ DD max ${advNum(dd.maxDD,2)}R`,`Total R ${advSigned(m.totalR,2,'R')} ÷ max DD ${advNum(dd.maxDD,2)}R`),
+      tip:L(`${advF('Total R ÷ |drawdown max|')}.<br>Combien de fois ton gain total couvre ta pire baisse. &lt; 1 : le pire creux a coûté plus que tout ce que tu as gagné ; &gt; 3 : très confortable. Non calculé s'il n'y a eu aucun drawdown.${ddNote}`,
+            `${advF('Total R ÷ |max drawdown|')}.<br>How many times your total gain covers your worst drop. &lt; 1: the worst dip cost more than everything you made; &gt; 3: very comfortable. Not computed if there was no drawdown.${ddNote}`) }),
+    advKpi({ label:L('Pire série de pertes','Worst losing streak'),
+      value: m.worstStreak && m.worstStreak.n ? `${m.worstStreak.n} ${L(m.worstStreak.n>1?'pertes':'perte', m.worstStreak.n>1?'losses':'loss')}` : null, cls:'neg',
+      sub: m.worstStreak && m.worstStreak.n ? L(`${advSigned(m.worstStreak.r,2,'R')} cumulés`,`${advSigned(m.worstStreak.r,2,'R')} cumulative`) : '',
+      tip:L(`Plus longue suite de pertes consécutives (à égalité : la plus coûteuse) et les R perdus pendant cette série. Les trades à 0R (BE) ne cassent pas la série ; un gain la casse. Prépare-toi mentalement à revivre au moins ça.${ddNote}`,
+            `Longest run of consecutive losses (tie: the costliest) and the R lost during it. 0R (BE) trades don't break the streak; a win does. Be mentally ready to go through at least that again.${ddNote}`) }),
+    advKpi({ label:L('Durée du drawdown max','Max drawdown duration'),
+      value: dd.trades ? `${dd.trades} trades` : null, cls:'ora',
+      sub: dd.trades ? `${dd.days!==null?dd.days+' '+L('jours','days')+' · ':''}${advDateFmt(dd.from)} → ${advDateFmt(dd.to)} · ${dd.recovered?L('récupéré','recovered'):L('<b class="adv-bad">en cours</b>','<b class="adv-bad">ongoing</b>')}` : '',
+      tip:L(`Temps passé dans ton pire creux (${advNum(dd.maxDD,2)||'—'}R) : du sommet précédent jusqu'au retour à ce sommet, ou jusqu'à aujourd'hui s'il n'est pas encore récupéré. En nombre de trades et en jours calendaires.${ddNote}`,
+            `Time spent in your worst dip (${advNum(dd.maxDD,2)||'—'}R): from the previous peak until equity returns to it, or until now if not yet recovered. In trades and calendar days.${ddNote}`) }),
+  ].join('');
+
+  // ── 4. Modulation du risque (Brut vs Réel, indépendant du toggle) ──
+  let modHtml = '';
+  const rm = m.riskMod;
+  if(rm && rm.withRisk>0){
+    const grpRow = (k, lbl) => { const g=rm[k]; if(!g.n) return '';
+      return `<tr><td>${lbl}</td><td class="ar">${g.n}</td><td class="ar">${g.avgRisk===null?'—':advNum(g.avgRisk,2)+' %'}</td>`
+        + `<td class="ar ${g.avgBrut>=0?'pos':'neg'}">${advSigned(g.avgBrut,2,'R')||'—'}</td><td class="ar ${g.avgReel>=0?'pos':'neg'}">${advSigned(g.avgReel,2,'R')||'—'}</td>`
+        + `<td class="ar ${g.contrib>=0?'pos':'neg'}">${advSigned(g.contrib,2,'R')||'—'}</td></tr>`; };
+    let verdict = '';
+    const A=rm.above, B=rm.below;
+    if(A.n && B.n && A.avgBrut!==null && B.avgBrut!==null){
+      verdict = A.avgBrut > B.avgBrut
+        ? L(`Tes trades à risque <b>élevé</b> ont un meilleur R moyen Brut (${advSigned(A.avgBrut,2,'R')}) que ceux à risque <b>réduit</b> (${advSigned(B.avgBrut,2,'R')}) : tu mets plutôt plus de risque sur tes <b class="adv-good">bons</b> trades.`,
+            `Your <b>higher</b>-risk trades have a better raw avg R (${advSigned(A.avgBrut,2,'R')}) than your <b>reduced</b>-risk ones (${advSigned(B.avgBrut,2,'R')}): you tend to put more risk on your <b class="adv-good">good</b> trades.`)
+        : L(`Tes trades à risque <b>réduit</b> ont un meilleur R moyen Brut (${advSigned(B.avgBrut,2,'R')}) que ceux à risque <b>élevé</b> (${advSigned(A.avgBrut,2,'R')}) : tu mets plutôt plus de risque sur tes <b class="adv-bad">moins bons</b> trades.`,
+            `Your <b>reduced</b>-risk trades have a better raw avg R (${advSigned(B.avgBrut,2,'R')}) than your <b>higher</b>-risk ones (${advSigned(A.avgBrut,2,'R')}): you tend to put more risk on your <b class="adv-bad">weaker</b> trades.`);
+    }
+    modHtml = `<div class="chart-card adv-card">
+      <div class="chart-card-title">${L('Coût de la modulation du risque','Cost of risk modulation')}${advTip(L(
+        `${advF('Total R Réel − Total R Brut')}, calculé quel que soit le toggle.<br>Réel = ${advF('R × risque % du trade ÷ ' + RISK_PER_R + ' %')} (ton réglage « 1R = X % »). Un trade sans risque % saisi compte avec une pondération de 1.<br><br>Positif : faire varier ton risque t'a rapporté. Négatif : un risque fixe à ${RISK_PER_R} % aurait fait mieux.<br>Pour savoir si tu charges tes bons ou tes mauvais trades, compare le <b>R moyen Brut</b> des groupes au-dessus et en dessous de la référence.`,
+        `${advF('Real Total R − Raw Total R')}, computed regardless of the toggle.<br>Real = ${advF('R × trade risk % ÷ ' + RISK_PER_R + '%')} (your "1R = X %" setting). A trade with no risk % entered counts with a weight of 1.<br><br>Positive: varying your risk paid off. Negative: a fixed ${RISK_PER_R}% risk would have done better.<br>To see whether you size up your good or bad trades, compare the <b>raw avg R</b> of groups above and below the reference.`))}</div>
+      <div class="adv-mod-top"><div class="kpi-value ${rm.cost>=0?'pos':'neg'}">${advSigned(rm.cost,2,'R')}</div>
+        <div class="kpi-sub">${L('Réel','Real')} ${advSigned(rm.reel,2,'R')} − ${L('Brut','Raw')} ${advSigned(rm.brut,2,'R')} · ${L('référence','reference')} ${RISK_PER_R} %</div></div>
+      ${verdict?`<div class="adv-verdict">${verdict}</div>`:''}
+      <div class="adv-scroll"><table class="bd-table adv-table"><thead><tr><th>${L('Risque vs référence','Risk vs reference')}</th><th class="ar">Trades</th><th class="ar">${L('Risque moy.','Avg risk')}</th><th class="ar">${L('R moy. Brut','Raw avg R')}</th><th class="ar">${L('R moy. Réel','Real avg R')}</th><th class="ar">${L('Contribution','Contribution')}</th></tr></thead><tbody>
+        ${grpRow('above', L(`Au-dessus (&gt; ${RISK_PER_R} %)`,`Above (&gt; ${RISK_PER_R}%)`))}
+        ${grpRow('at', L(`À la référence (${RISK_PER_R} %)`,`At reference (${RISK_PER_R}%)`))}
+        ${grpRow('below', L(`En dessous (&lt; ${RISK_PER_R} %)`,`Below (&lt; ${RISK_PER_R}%)`))}
+        ${grpRow('none', L('Risque non saisi','No risk entered'))}
+      </tbody></table></div></div>`;
+  }
+
+  // ── 5. What-if ──
+  const ref = m.whatIf[0];
+  const wiMeta = {
+    ref:    { lbl:L('Référence : tous les trades','Reference: all trades'), tip:L('Tous les trades pris du journal, sans filtre. Base de comparaison des autres lignes.','All taken trades in the journal, unfiltered. Baseline for the other rows.') },
+    noEvit: { lbl:L('Sans les pertes évitables','Without avoidable losses'), tip:L('Retire les pertes marquées « perte évitable : oui ». Montre ce que te coûtent les erreurs que tu juges toi-même évitables.','Removes losses flagged "avoidable loss: yes". Shows what the mistakes you consider avoidable cost you.') },
+    noTech: { lbl:L('Sans les trades 100 % technique','Without 100% technical trades'), tip:L('Retire les trades dont le type est « 100% Technique ».','Removes trades whose type is "100% Technical".') },
+    noWorst:{ lbl:L('Sans les 3 paires les moins rentables','Without the 3 least profitable pairs'), tip:L(`Retire les 3 paires au Total R le plus faible sur ce journal${m.worstPairs.length?' : <b>'+m.worstPairs.map(escapeHtml).join(', ')+'</b>':''}.<br><b class="adv-warn">Sélection faite a posteriori</b> : on retire ce qui a mal marché <i>après coup</i>, donc le résultat est <b>optimiste</b> (biais de sélection). Nécessite au moins 4 paires.`,`Removes the 3 pairs with the lowest Total R in this journal${m.worstPairs.length?': <b>'+m.worstPairs.map(escapeHtml).join(', ')+'</b>':''}.<br><b class="adv-warn">Selected in hindsight</b>: we remove what did badly <i>after the fact</i>, so the result is <b>optimistic</b> (selection bias). Requires at least 4 pairs.`) },
+    all:    { lbl:L('Filtres combinés','Combined filters'), tip:'' },
+  };
+  const wiKeyLbl = { noEvit:L('pertes évitables','avoidable losses'), noTech:L('100 % technique','100% technical'), noWorst:L('3 pires paires','3 worst pairs') };
+  const delta = (v, base, d=2, unit='') => (v===null||base===null) ? '' : `<span class="adv-delta ${v-base>=0?'pos':'neg'}">${advSigned(v-base,d,unit)}</span>`;
+  const cell = (v, d, unit='', signed=false) => { const s = signed ? advSigned(v,d,unit) : (advNum(v,d)===null?null:advNum(v,d)+unit); return s===null?'—':s; };
+  const wiRows = m.whatIf.map(w=>{
+    const meta = wiMeta[w.key];
+    if(!w.available){
+      // champs optionnels non remplis → ligne masquée ; manque de paires → « — » explicite
+      if(w.key!=='noWorst') return '';
+      return `<tr class="adv-low"><td>${meta.lbl}${advTip(meta.tip+'<hr>'+ADV_NODATA())}</td><td class="ar">—</td><td class="ar">—</td><td class="ar">—</td><td class="ar">—</td><td class="ar">—</td><td class="ar">—</td></tr>`;
+    }
+    let tip = meta.tip;
+    if(w.key==='all') tip = L(`Applique ensemble : <b>${w.combined.map(k=>wiKeyLbl[k]).join(' + ')}</b>.`,`Applies together: <b>${w.combined.map(k=>wiKeyLbl[k]).join(' + ')}</b>.`)
+      + (w.combined.includes('noWorst') ? L('<br><b class="adv-warn">Sélection des paires faite a posteriori</b> : résultat <b>optimiste</b> (biais de sélection).','<br><b class="adv-warn">Pairs selected in hindsight</b>: <b>optimistic</b> result (selection bias).') : '');
+    if(w.key!=='ref') tip += L(`<br><br>${w.removed} trade(s) retiré(s).`,`<br><br>${w.removed} trade(s) removed.`);
+    const isRef = w.key==='ref';
+    return `<tr class="${isRef?'adv-ref':''}"><td>${meta.lbl}${advTip(tip)}</td>`
+      + `<td class="ar">${w.n}</td>`
+      + `<td class="ar ${w.totalR>=0?'pos':'neg'}">${cell(w.totalR,2,'R',true)}${isRef?'':delta(w.totalR,ref.totalR,2,'R')}</td>`
+      + `<td class="ar">${cell(w.mean,2,'R',true)}${isRef?'':delta(w.mean,ref.mean,2)}</td>`
+      + `<td class="ar">${cell(w.pf,2)}${isRef?'':delta(w.pf,ref.pf,2)}</td>`
+      + `<td class="ar">${cell(w.sqn,2)}${isRef?'':delta(w.sqn,ref.sqn,2)}</td>`
+      + `<td class="ar">${w.maxDD===null?'—':(w.maxDD>0?'-':'')+advNum(w.maxDD,2)+'R'}${isRef||w.maxDD===null||ref.maxDD===null?'':`<span class="adv-delta ${w.maxDD<=ref.maxDD?'pos':'neg'}">${advSigned(w.maxDD-ref.maxDD,2)}</span>`}</td></tr>`;
+  }).join('');
+  const whatIf = `<div class="chart-card adv-card">
+    <div class="chart-card-title">${L('Simulations « what-if »','"What-if" simulations')}${advTip(L(
+      `Chaque ligne <b>recalcule</b> Total R, expectancy, PF, SQN (N plafonné à 100) et drawdown max sur un sous-ensemble de trades. Les petits chiffres = écart avec la référence (vert = mieux).<br>Les lignes dont les champs ne sont pas remplis dans ton journal (type de trade, perte évitable) sont masquées.${reelNote}`,
+      `Each row <b>recomputes</b> Total R, expectancy, PF, SQN (N capped at 100) and max drawdown on a subset of trades. Small numbers = gap vs reference (green = better).<br>Rows whose fields aren't filled in your journal (trade type, avoidable loss) are hidden.${reelNote}`))}</div>
+    <div class="adv-scroll"><table class="bd-table adv-table"><thead><tr><th>${L('Scénario','Scenario')}</th><th class="ar">Trades</th><th class="ar">Total R</th><th class="ar">Expectancy</th><th class="ar">PF</th><th class="ar">SQN</th><th class="ar">${L('DD max','Max DD')}</th></tr></thead>
+    <tbody>${wiRows}</tbody></table></div></div>`;
+
+  // ── 6. Segmentation ──
+  const dayNames = currentLang==='en' ? ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] : ['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
+  const segTable = (title, rowsArr, labelFn, tip) => {
+    if(!rowsArr.length) return '';
+    const body = rowsArr.map(s=>`<tr class="${s.significant?'':'adv-low'}"><td>${labelFn(s.key)}</td><td class="ar">${s.n}</td>`
+      + `<td class="ar">${s.winRate===null?'—':advNum(s.winRate,0)+' %'}</td>`
+      + `<td class="ar ${s.mean>=0?'pos':'neg'}">${advSigned(s.mean,2,'R')||'—'}</td>`
+      + `<td class="ar ${s.totalR>=0?'pos':'neg'}">${advSigned(s.totalR,2,'R')||'—'}</td>`
+      + `<td class="ar">${advNum(s.pf,2)||'—'}</td></tr>`).join('');
+    return `<div class="chart-card adv-card"><div class="chart-card-title">${title}${advTip(tip)}</div>
+      <div class="adv-scroll adv-seg"><table class="bd-table adv-table"><thead><tr><th>${L('Segment','Segment')}</th><th class="ar">Trades</th><th class="ar">WR</th><th class="ar">Expectancy</th><th class="ar">Total R</th><th class="ar">PF</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
+  };
+  const segTip = L(`Triés par Total R. Les segments grisés ont <b>moins de ${ADV_MIN_SEGMENT} trades</b> : pas statistiquement significatifs, à ne pas sur-interpréter. PF « — » = aucune perte dans le segment.${reelNote}`,
+                   `Sorted by Total R. Greyed segments have <b>fewer than ${ADV_MIN_SEGMENT} trades</b>: not statistically significant, don't over-read them. PF "—" = no loss in the segment.${reelNote}`);
+  const notSet = L('Non renseigné','Not set');
+  const segs = segTable(L('Par type de trade','By trade type'), m.segType, k=>k?escapeHtml(tVal(k)):notSet, segTip)
+    + segTable(L('Par paire','By pair'), m.segPair, k=>k?escapeHtml(k):notSet, segTip)
+    + segTable(L('Par jour de la semaine','By weekday'), m.segDay, k=>k===''?notSet:dayNames[+k], segTip);
+
+  // ── Tendance ──
+  const rollTip = L(`Moyenne des R des ${ADV_ROLL_WINDOW} derniers trades, recalculée à chaque trade. Au-dessus de 0R ton edge est positif sur la période ; la pente montre s'il s'améliore ou se dégrade. Nécessite au moins ${ADV_ROLL_WINDOW} trades.${reelNote}`,
+                    `Average R of the last ${ADV_ROLL_WINDOW} trades, recomputed at each trade. Above 0R your edge is positive over the window; the slope shows whether it improves or degrades. Requires at least ${ADV_ROLL_WINDOW} trades.${reelNote}`);
+  const roll = `<div class="chart-card adv-card"><div class="chart-card-title">${L(`Expectancy glissante (${ADV_ROLL_WINDOW} trades)`,`Rolling expectancy (${ADV_ROLL_WINDOW} trades)`)}${advTip(m.rolling.length?rollTip:rollTip+'<hr>'+ADV_NODATA())}</div>
+    ${m.rolling.length ? '<div class="adv-roll-wrap"><canvas id="advRollChart"></canvas></div>' : `<div class="adv-empty">— ${L(`Pas assez de données : il faut au moins ${ADV_ROLL_WINDOW} trades (${m.n} actuellement).`,`Not enough data: at least ${ADV_ROLL_WINDOW} trades needed (${m.n} now).`)}</div>`}</div>`;
+
+  el.innerHTML = head
+    + `<div class="adv-group-title">${L('Performance ajustée au risque','Risk-adjusted performance')}</div><div class="kpi-grid adv-grid">${perf}</div>`
+    + `<div class="adv-group-title">${L('Robustesse de l\'edge','Edge robustness')}</div><div class="kpi-grid adv-grid">${robust}</div>`
+    + `<div class="adv-group-title">${L('Risque','Risk')}</div><div class="kpi-grid adv-grid">${risk}</div>`
+    + `<div class="adv-group-title">${L('Tendance','Trend')}</div>${roll}`
+    + (modHtml ? `<div class="adv-group-title">${L('Modulation du risque','Risk modulation')}</div>${modHtml}` : '')
+    + `<div class="adv-group-title">${L('Simulations','Simulations')}</div>${whatIf}`
+    + `<div class="adv-group-title">${L('Segmentation','Segmentation')}</div><div class="adv-seg-grid">${segs}</div>`;
+
+  dc('advRollChart');
+  if(m.rolling.length && typeof Chart!=='undefined'){
+    const labels = m.rolling.map((_,i)=>i+ADV_ROLL_WINDOW);
+    ch['advRollChart'] = new Chart(document.getElementById('advRollChart'),{
+      type:'line',
+      data:{ labels, datasets:[
+        { data:m.rolling.map(v=>+v.toFixed(3)), borderColor:'#ff9f0a', borderWidth:2, pointRadius:0, tension:.25, fill:false },
+        { data:labels.map(()=>0), borderColor:'rgba(255,255,255,.35)', borderWidth:1, borderDash:[5,4], pointRadius:0, fill:false },
+      ]},
+      options: chartDefaults({
+        animation:{duration:400}, maintainAspectRatio:false,
+        plugins:{ legend:{display:false}, tooltip:{ backgroundColor:'#1c1c1e', titleColor:'#fff', bodyColor:'#aeaeb2', borderColor:'#2c2c2e', borderWidth:1,
+          filter:i=>i.datasetIndex===0,
+          callbacks:{ title:it=>`${L('Trade n°','Trade #')}${it[0].label}`, label:c=>` ${c.parsed.y>=0?'+':''}${c.parsed.y.toFixed(2)}R ${L(`(moy. ${ADV_ROLL_WINDOW} derniers)`,`(avg last ${ADV_ROLL_WINDOW})`)}` } } },
+        scales:{
+          x:{ grid:{color:'rgba(255,255,255,.05)'}, ticks:{color:'#636366',font:{size:10},maxTicksLimit:12}, title:{display:true,text:L('N° de trade','Trade #'),color:'#636366',font:{size:10}} },
+          y:{ grid:{color:'rgba(255,255,255,.05)'}, ticks:{color:'#636366',font:{size:10}, callback:v=>(v>0?'+':'')+(+v).toFixed(2)+'R'} }
+        }
+      })
+    });
+  }
 }
 
 // ───────────────────────────────────────────
@@ -6428,8 +6988,8 @@ function renderPerf(){
     <div class="kpi"><div class="kpi-label">Total R</div><div class="kpi-value ${s.totalR>=0?'pos':'neg'}">${s.totalR>0?'+':''}${s.totalR}R</div></div>
     <div class="kpi"><div class="kpi-label">${L('R moyen','Avg R')}</div><div class="kpi-value ${s.avgR>=0?'pos':'neg'}">${s.avgR>0?'+':''}${s.avgR}R</div></div>
     <div class="kpi"><div class="kpi-label">Profit Factor</div><div class="kpi-value ora">${s.pf}</div></div>
-    <div class="kpi"><div class="kpi-label">Expectancy</div><div class="kpi-value ${s.expectancy>=0?'pos':'neg'}">${s.expectancy>0?'+':''}${s.expectancy}R</div><div class="kpi-sub">${L('WR × gain moy. − LR × perte moy.','WR × avg win − LR × avg loss')}</div></div>
-    <div class="kpi"><div class="kpi-label">Sharpe Ratio</div><div class="kpi-value ${s.sharpe===null?'':s.sharpe>=0?'pos':'neg'}">${s.sharpe===null?'—':s.sharpe}</div><div class="kpi-sub">${L('R moyen ÷ écart-type (par trade)','avg R ÷ std dev (per trade)')}</div></div>
+    ${(advTipReset('perf'), '')}<div class="kpi"><div class="kpi-label">Expectancy${advTip(L('<b>Expectancy</b> = R moyen = <span class="adv-f">Total R ÷ N trades</span> (BE inclus), sur les trades filtrés, en R Brut.<br>Décomposition <span class="adv-f">WR × gain moy. − LR × perte moy.</span> : elle exclut les BE.','<b>Expectancy</b> = average R = <span class="adv-f">Total R ÷ N trades</span> (BE included), on filtered trades, raw R.<br>Breakdown <span class="adv-f">WR × avg win − LR × avg loss</span>: it excludes BE trades.'))}</div><div class="kpi-value ${s.expectancy>=0?'pos':'neg'}">${s.expectancy>0?'+':''}${s.expectancy}R</div><div class="kpi-sub">${L('R moyen par trade','avg R per trade')}</div></div>
+    <div class="kpi"><div class="kpi-label">Sharpe / trade${advTip(L('<span class="adv-f">R moyen ÷ écart-type des R</span>, par trade, non annualisé (taux sans risque = 0). En R Brut, sur les trades filtrés. Le Sharpe annualisé est dans la vue d’ensemble.','<span class="adv-f">avg R ÷ std dev of R</span>, per trade, not annualized (risk-free rate = 0). Raw R, on filtered trades. The annualized Sharpe is on the overview.') + (s.sharpe===null ? '<hr>'+ADV_NODATA() : ''))}</div><div class="kpi-value ${s.sharpe===null?'':s.sharpe>=0?'pos':'neg'}">${s.sharpe===null?'—':s.sharpe}</div><div class="kpi-sub">${L('R moyen ÷ écart-type','avg R ÷ std dev')}</div></div>
     <div class="kpi"><div class="kpi-label">Avg Win</div><div class="kpi-value pos">+${s.avgWin}R</div></div>
     <div class="kpi"><div class="kpi-label">Avg Loss</div><div class="kpi-value neg">-${s.avgLoss}R</div></div>
   `;
