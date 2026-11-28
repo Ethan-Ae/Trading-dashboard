@@ -4168,12 +4168,25 @@ function calcStats(ts){
   const avgWin  = wins.length   ? winR/wins.length    : 0;
   const avgLoss = losses.length ? lossR/losses.length : 0;
   const pf = lossR>0 ? winR/lossR : winR;
+  // Expectancy (R/trade) = WR × gain moyen − (1−WR) × perte moyenne, sur trades notés (gagnants+perdants)
+  const wr = graded ? wins.length/graded : 0;
+  const expectancy = graded ? (wr*avgWin - (1-wr)*avgLoss) : 0;
+  // Sharpe ratio (par trade, en R) = moyenne des R / écart-type des R (échantillon). Pas d'annualisation, taux sans risque = 0.
+  const rs = withR.map(rrfNum);
+  let sharpe = null;
+  if (rs.length >= 2){
+    const mean = totalR/rs.length;
+    const sd = Math.sqrt(rs.reduce((a,r)=>a+(r-mean)*(r-mean),0)/(rs.length-1));
+    sharpe = sd>0 ? mean/sd : null;
+  }
   return {
     total:ts.length, wins:wins.length, losses:losses.length,
     winRate: graded ? (wins.length/graded*100) : 0,  // dénominateur = gagnants+perdants notés
     totalR:+totalR.toFixed(2), avgR:withR.length?(+(totalR/withR.length).toFixed(2)):0,
     avgWin:+avgWin.toFixed(2), avgLoss:+avgLoss.toFixed(2),
     pf:+pf.toFixed(2),
+    expectancy:+expectancy.toFixed(2),
+    sharpe: sharpe===null ? null : +sharpe.toFixed(2),
     maxStreak: maxWinStreak(ts),
     maxDD: calcMaxDD(ts),
   };
@@ -4358,6 +4371,8 @@ function renderOverview(){
     <div class="kpi"><div class="kpi-label">Total R</div><div class="kpi-value ${s.totalR>=0?'pos':'neg'}">${s.totalR>0?'+':''}${s.totalR}R</div>${totalRMoney!==null?`<div class="kpi-sub" style="font-family:'JetBrains Mono','SF Mono',Menlo,monospace">${formatMoney(totalRMoney)}</div>`:''}</div>
     <div class="kpi"><div class="kpi-label">${L('R moyen/trade','Avg R/trade')}</div><div class="kpi-value ${s.avgR>=0?'pos':'neg'}">${s.avgR>0?'+':''}${s.avgR}R</div></div>
     <div class="kpi"><div class="kpi-label">Profit Factor</div><div class="kpi-value ora">${s.pf}</div></div>
+    <div class="kpi"><div class="kpi-label">Expectancy</div><div class="kpi-value ${s.expectancy>=0?'pos':'neg'}">${s.expectancy>0?'+':''}${s.expectancy}R</div><div class="kpi-sub">${L('WR × gain moy. − LR × perte moy.','WR × avg win − LR × avg loss')}</div></div>
+    <div class="kpi"><div class="kpi-label">Sharpe Ratio</div><div class="kpi-value ${s.sharpe===null?'':s.sharpe>=0?'pos':'neg'}">${s.sharpe===null?'—':s.sharpe}</div><div class="kpi-sub">${L('R moyen ÷ écart-type (par trade)','avg R ÷ std dev (per trade)')}</div></div>
     <div class="kpi"><div class="kpi-label">Avg Win</div><div class="kpi-value pos">+${s.avgWin}R</div></div>
     <div class="kpi"><div class="kpi-label">Avg Loss</div><div class="kpi-value neg">-${s.avgLoss}R</div></div>
     <div class="kpi"><div class="kpi-label">${L('Drawdown Max','Max Drawdown')}</div><div class="kpi-value ${s.maxDD>0?'neg':''}">${s.maxDD>0?'-':''}${s.maxDD}R</div><div class="kpi-sub">${L('plus forte baisse depuis un sommet','largest drop from a peak')}</div></div>
@@ -6413,6 +6428,8 @@ function renderPerf(){
     <div class="kpi"><div class="kpi-label">Total R</div><div class="kpi-value ${s.totalR>=0?'pos':'neg'}">${s.totalR>0?'+':''}${s.totalR}R</div></div>
     <div class="kpi"><div class="kpi-label">${L('R moyen','Avg R')}</div><div class="kpi-value ${s.avgR>=0?'pos':'neg'}">${s.avgR>0?'+':''}${s.avgR}R</div></div>
     <div class="kpi"><div class="kpi-label">Profit Factor</div><div class="kpi-value ora">${s.pf}</div></div>
+    <div class="kpi"><div class="kpi-label">Expectancy</div><div class="kpi-value ${s.expectancy>=0?'pos':'neg'}">${s.expectancy>0?'+':''}${s.expectancy}R</div><div class="kpi-sub">${L('WR × gain moy. − LR × perte moy.','WR × avg win − LR × avg loss')}</div></div>
+    <div class="kpi"><div class="kpi-label">Sharpe Ratio</div><div class="kpi-value ${s.sharpe===null?'':s.sharpe>=0?'pos':'neg'}">${s.sharpe===null?'—':s.sharpe}</div><div class="kpi-sub">${L('R moyen ÷ écart-type (par trade)','avg R ÷ std dev (per trade)')}</div></div>
     <div class="kpi"><div class="kpi-label">Avg Win</div><div class="kpi-value pos">+${s.avgWin}R</div></div>
     <div class="kpi"><div class="kpi-label">Avg Loss</div><div class="kpi-value neg">-${s.avgLoss}R</div></div>
   `;
