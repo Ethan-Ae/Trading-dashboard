@@ -616,6 +616,27 @@ body.has-trial-banner .main { padding-top: 92px; }
 .charts-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 20px; }
 .chart-card-lg { grid-column: span 2; }
 
+/* ── PERFORMANCE PAR DEVISE ── */
+.ccy-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.ccy-chip { font-size: .74rem; font-weight: 600; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--sep); background: transparent; color: var(--text2); cursor: pointer; font-family: 'JetBrains Mono','SF Mono',Menlo,monospace; }
+.ccy-chip .ccy-n { color: var(--text3); font-weight: 500; margin-left: 4px; }
+.ccy-chip.active { background: var(--orange); border-color: var(--orange); color: #000; }
+.ccy-chip.active .ccy-n { color: rgba(0,0,0,.6); }
+.ccy-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.ccy-kpis .kpi { padding: 12px; }
+.ccy-kpis .kpi-value { font-size: 1.2rem; }
+.ccy-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.ccy-box { border: 1px solid var(--sep); border-radius: 10px; padding: 10px 12px; font-size: .78rem; color: var(--text2); }
+.ccy-box-t { font-weight: 600; color: var(--text); margin-bottom: 6px; }
+.ccy-table-wrap { overflow-x: auto; }
+.ccy-table { width: 100%; border-collapse: collapse; font-size: .78rem; min-width: 520px; }
+.ccy-table th { text-align: left; color: var(--text3); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--sep); }
+.ccy-table td { padding: 7px 8px; border-bottom: 1px solid var(--sep); color: var(--text); font-family: 'JetBrains Mono','SF Mono',Menlo,monospace; }
+.ccy-table tr.ccy-row { cursor: pointer; }
+.ccy-table tr.ccy-row:hover td { background: var(--bg3); }
+.ccy-table tr.ccy-row.active td { color: var(--orange); }
+.ccy-table .pos, .ccy-box .pos { color: var(--green); } .ccy-table .neg, .ccy-box .neg { color: var(--red); }
+
 /* ── HEATMAP MENSUELLE ── */
 .heatmap-wrap { overflow-x: auto; }
 .heatmap-grid { display: grid; grid-template-columns: 54px repeat(12, minmax(58px, 1fr)) 68px; gap: 4px; min-width: 820px; }
@@ -1470,6 +1491,14 @@ body.no-scroll { overflow: hidden; }
     <div class="chart-card">
       <div class="chart-card-title" data-i18n="ov_bytype">Performance par Type de Trade</div>
       <canvas id="typeChart" height="180"></canvas>
+    </div>
+  </div>
+  <!-- Performance par devise (USD, EUR… agrégée sur toutes les paires) -->
+  <div class="charts-row" id="ccy-row" style="display:none">
+    <div class="chart-card" style="grid-column:1/-1">
+      <div class="chart-card-title" data-i18n="ov_byccy">PERFORMANCE PAR DEVISE</div>
+      <div class="chart-card-sub" data-i18n-html="ov_byccy_sub">Chaque devise regroupe <b>toutes les paires</b> qui la contiennent (ex. USD = EURUSD, GBPUSD, USDJPY, XAUUSD…). Clique sur une devise pour voir son détail.</div>
+      <div id="ccy-body"></div>
     </div>
   </div>
   <!-- Heatmap mensuelle (R par mois) -->
@@ -2685,7 +2714,7 @@ const STRINGS = {
     tip_new:"Nouveau trade", tip_close:"Fermer", tip_nav:"Naviguer le mois",
     ov_eq:"Courbe de Capital", ov_pnl30:"P&L par Trade (30 derniers)",
     eq_mode_reel:"Réel", eq_mode_brut:"Brut",
-    ov_bypair:"Performance par Paire", ov_byday:"Wins par Jour de la Semaine",
+    ov_bypair:"Performance par Paire", ov_byccy:"PERFORMANCE PAR DEVISE", ov_byccy_sub:"Chaque devise regroupe <b>toutes les paires</b> qui la contiennent (ex. USD = EURUSD, GBPUSD, USDJPY, XAUUSD…). Clique sur une devise pour voir son détail.", ov_byday:"Wins par Jour de la Semaine",
     ov_rdist:"Distribution R Final", ov_bytype:"Performance par Type de Trade",
     ov_heatmap:"HEATMAP MENSUELLE (R PAR MOIS)", ov_heatmap_sub:"Somme des R par mois, pondérés par le risque % réel en mode Réel. Survole une case pour le détail. Couleur = intensité relative au mois le plus extrême.",
     // Trades page (FR)
@@ -2909,7 +2938,7 @@ const STRINGS = {
     tip_new:"New trade", tip_close:"Close", tip_nav:"Navigate the month",
     ov_eq:"Equity Curve", ov_pnl30:"P&L per Trade (last 30)",
     eq_mode_reel:"Real", eq_mode_brut:"Raw",
-    ov_bypair:"Performance by Pair", ov_byday:"Wins by Day of Week",
+    ov_bypair:"Performance by Pair", ov_byccy:"PERFORMANCE BY CURRENCY", ov_byccy_sub:"Each currency groups <b>every pair</b> that contains it (e.g. USD = EURUSD, GBPUSD, USDJPY, XAUUSD…). Click a currency to see its detail.", ov_byday:"Wins by Day of Week",
     ov_rdist:"Final R Distribution", ov_bytype:"Performance by Trade Type",
     ov_heatmap:"MONTHLY HEATMAP (R PER MONTH)", ov_heatmap_sub:"Sum of R per month, weighted by actual risk % in Real mode. Hover a cell for details. Color = intensity relative to the most extreme month.",
     // Trades page (EN)
@@ -4505,7 +4534,74 @@ function renderOverview(){
     options: chartDefaults({responsive:true,animation:{duration:400}})
   });
 
+  renderCurrencyPerf(ts);
   renderMonthlyHeatmap(ts);
+}
+
+// ───────────────────────────────────────────
+//  PERFORMANCE PAR DEVISE
+//  Une devise (USD, EUR…) regroupe toutes les paires qui la contiennent.
+//  Sens : BUY EURUSD = long EUR / short USD. Lecture seule (aucune écriture en base).
+// ───────────────────────────────────────────
+const KNOWN_CCY = ['USD','EUR','GBP','JPY','CHF','CAD','AUD','NZD','XAU','XAG','BTC','ETH','SEK','NOK','DKK','SGD','HKD','MXN','ZAR','TRY','PLN','CNH','CNY'];
+let ccySel = null;
+// Renvoie [base, quote] ou null si l'actif n'est pas une paire de devises reconnue
+function pairCurrencies(pair){
+  const p = String(pair||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if (p.length===6 && /^[A-Z]{6}$/.test(p)) return [p.slice(0,3), p.slice(3)];
+  const b = KNOWN_CCY.find(c=>p.startsWith(c)), q = KNOWN_CCY.find(c=>p.endsWith(c));
+  if (b && q && p.length===b.length+q.length && b!==q) return [b,q];
+  return null;
+}
+// 'long' / 'short' sur la devise c, ou null si ordre inconnu
+function ccySide(t, c){
+  const cc = pairCurrencies(t.pair); const o = String(t.ordre||'').toUpperCase();
+  if (!cc || !o) return null;
+  const buy = o.includes('BUY'), sell = o.includes('SELL');
+  if (!buy && !sell) return null;
+  return (cc[0]===c) === buy ? 'long' : 'short';
+}
+function setCcySel(c){ ccySel = c; renderCurrencyPerf(tradesOfYear().filter(isTradePris)); }
+function renderCurrencyPerf(ts){
+  const row = document.getElementById('ccy-row'), body = document.getElementById('ccy-body');
+  if (!row || !body) return;
+  const groups = {};
+  ts.forEach(t=>{ const cc = pairCurrencies(t.pair); if(!cc) return; cc.forEach(c=>{ (groups[c]=groups[c]||[]).push(t); }); });
+  const keys = Object.keys(groups).sort((a,b)=>groups[b].length-groups[a].length || a.localeCompare(b));
+  if (!keys.length){ row.style.display='none'; return; }
+  row.style.display='';
+  if (!ccySel || !groups[ccySel]) ccySel = groups.USD ? 'USD' : keys[0];
+  const c = ccySel, g = groups[c], s = calcStats(g);
+  const sgn = v => (v>0?'+':'')+v;
+  const cls = v => v>0?'pos':v<0?'neg':'';
+  const mini = ts2 => { const x = calcStats(ts2); return x.total ? `${x.total} trades · WR <b>${x.winRate.toFixed(0)}%</b> · <span class="${cls(x.totalR)}">${sgn(x.totalR)}R</span> · PF ${x.pf}` : '—'; };
+  const longT = g.filter(t=>ccySide(t,c)==='long'), shortT = g.filter(t=>ccySide(t,c)==='short');
+  const byPair = {}; g.forEach(t=>{ const k=String(t.pair||'').toUpperCase(); (byPair[k]=byPair[k]||[]).push(t); });
+  const pairRows = Object.keys(byPair).map(k=>[k,calcStats(byPair[k])]).sort((a,b)=>b[1].totalR-a[1].totalR);
+  const kpi = (lab,val,c2='',sub='') => `<div class="kpi"><div class="kpi-label">${lab}</div><div class="kpi-value ${c2}">${val}</div>${sub?`<div class="kpi-sub">${sub}</div>`:''}</div>`;
+  const acctOn = hasAccountSetup();
+  body.innerHTML = `
+    <div class="ccy-chips">${keys.map(k=>`<button type="button" class="ccy-chip ${k===c?'active':''}" onclick="setCcySel('${k}')">${k}<span class="ccy-n">${groups[k].length}</span></button>`).join('')}</div>
+    <div class="ccy-kpis">
+      ${kpi('Trades', s.total, '', `${s.wins}W · ${s.losses}L`)}
+      ${kpi('Win Rate', s.winRate.toFixed(1)+'%', 'ora')}
+      ${kpi('Total R', sgn(s.totalR)+'R', cls(s.totalR), acctOn?formatMoney(sumMoneyPnL(g)):'')}
+      ${kpi(L('R moyen/trade','Avg R/trade'), sgn(s.avgR)+'R', cls(s.avgR))}
+      ${kpi('Profit Factor', s.pf, 'ora')}
+      ${kpi('Expectancy', sgn(s.expectancy)+'R', cls(s.expectancy))}
+      ${kpi('Avg Win', '+'+s.avgWin+'R', 'pos')}
+      ${kpi('Avg Loss', '-'+s.avgLoss+'R', 'neg')}
+      ${kpi(L('Drawdown Max','Max Drawdown'), (s.maxDD>0?'-':'')+s.maxDD+'R', s.maxDD>0?'neg':'')}
+    </div>
+    <div class="ccy-split">
+      <div class="ccy-box"><div class="ccy-box-t">📈 ${L('Long','Long')} ${c}</div>${mini(longT)}</div>
+      <div class="ccy-box"><div class="ccy-box-t">📉 ${L('Short','Short')} ${c}</div>${mini(shortT)}</div>
+      <div class="ccy-box"><div class="ccy-box-t">${L('Par paire','By pair')}</div>${pairRows.map(([k,x])=>`<div>${escapeHtml(k)} · ${x.total} · WR ${x.winRate.toFixed(0)}% · <span class="${cls(x.totalR)}">${sgn(x.totalR)}R</span></div>`).join('')}</div>
+    </div>
+    <div class="ccy-table-wrap"><table class="ccy-table">
+      <thead><tr><th>${L('Devise','Currency')}</th><th>Trades</th><th>W/L</th><th>Win Rate</th><th>Total R</th><th>${L('R moyen','Avg R')}</th><th>PF</th><th>Expectancy</th></tr></thead>
+      <tbody>${keys.map(k=>{ const x=calcStats(groups[k]); return `<tr class="ccy-row ${k===c?'active':''}" onclick="setCcySel('${k}')"><td><b>${k}</b></td><td>${x.total}</td><td>${x.wins}/${x.losses}</td><td>${x.winRate.toFixed(1)}%</td><td class="${cls(x.totalR)}">${sgn(x.totalR)}R</td><td class="${cls(x.avgR)}">${sgn(x.avgR)}R</td><td>${x.pf}</td><td class="${cls(x.expectancy)}">${sgn(x.expectancy)}R</td></tr>`; }).join('')}</tbody>
+    </table></div>`;
 }
 
 // ───────────────────────────────────────────
