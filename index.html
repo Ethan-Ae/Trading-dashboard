@@ -617,16 +617,13 @@ body.has-trial-banner .main { padding-top: 92px; }
 .chart-card-lg { grid-column: span 2; }
 
 /* ── PERFORMANCE PAR DEVISE ── */
-.ccy-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.ccy-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
 .ccy-chip { font-size: .74rem; font-weight: 600; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--sep); background: transparent; color: var(--text2); cursor: pointer; font-family: 'JetBrains Mono','SF Mono',Menlo,monospace; }
 .ccy-chip .ccy-n { color: var(--text3); font-weight: 500; margin-left: 4px; }
 .ccy-chip.active { background: var(--orange); border-color: var(--orange); color: #000; }
 .ccy-chip.active .ccy-n { color: rgba(0,0,0,.6); }
-.ccy-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-bottom: 14px; }
-.ccy-kpis .kpi { padding: 12px; }
-.ccy-kpis .kpi-value { font-size: 1.2rem; }
-.ccy-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-bottom: 14px; }
-.ccy-box { border: 1px solid var(--sep); border-radius: 10px; padding: 10px 12px; font-size: .78rem; color: var(--text2); }
+.ccy-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.ccy-box { background: var(--bg2); border: 1px solid var(--sep); border-radius: var(--r); padding: 14px 16px; font-size: .78rem; color: var(--text2); }
 .ccy-box-t { font-weight: 600; color: var(--text); margin-bottom: 6px; }
 .ccy-table-wrap { overflow-x: auto; }
 .ccy-table { width: 100%; border-collapse: collapse; font-size: .78rem; min-width: 520px; }
@@ -1389,6 +1386,10 @@ body.no-scroll { overflow: hidden; }
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2v4M13 2v4"/></svg>
     <span data-i18n="nav_calendar">Calendrier</span>
   </button>
+  <button class="nav-pill" onclick="showPage('currency',this)">
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="7.5"/><path d="M12.5 7.2c-.5-.8-1.4-1.2-2.5-1.2-1.4 0-2.5.8-2.5 1.9 0 2.6 5 1.4 5 4.2 0 1.1-1.1 1.9-2.5 1.9-1.1 0-2-.4-2.5-1.2M10 4.5v11"/></svg>
+    <span data-i18n="nav_currency">Devises</span>
+  </button>
   <button class="nav-pill" onclick="showPage('perf',this)">
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 14l4-5 3 3 3-4 4 3"/><circle cx="17" cy="5" r="2"/></svg>
     <span data-i18n="nav_performance">Performance</span>
@@ -1493,20 +1494,72 @@ body.no-scroll { overflow: hidden; }
       <canvas id="typeChart" height="180"></canvas>
     </div>
   </div>
-  <!-- Performance par devise (USD, EUR… agrégée sur toutes les paires) -->
-  <div class="charts-row" id="ccy-row" style="display:none">
-    <div class="chart-card" style="grid-column:1/-1">
-      <div class="chart-card-title" data-i18n="ov_byccy">PERFORMANCE PAR DEVISE</div>
-      <div class="chart-card-sub" data-i18n-html="ov_byccy_sub">Chaque devise regroupe <b>toutes les paires</b> qui la contiennent (ex. USD = EURUSD, GBPUSD, USDJPY, XAUUSD…). Clique sur une devise pour voir son détail.</div>
-      <div id="ccy-body"></div>
-    </div>
-  </div>
   <!-- Heatmap mensuelle (R par mois) -->
   <div class="charts-row" id="heatmap-row" style="display:none">
     <div class="chart-card" style="grid-column:1/-1">
       <div class="chart-card-title" data-i18n="ov_heatmap">HEATMAP MENSUELLE (R PAR MOIS)</div>
       <div class="chart-card-sub" data-i18n="ov_heatmap_sub">Somme des R par mois, pondérés par le risque % réel en mode Réel. Survole une case pour le détail. Couleur = intensité relative au mois le plus extrême.</div>
       <div class="heatmap-wrap"><div id="heatmap-grid" class="heatmap-grid"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ DEVISES ══════════ -->
+<div id="page-currency" class="page">
+  <div class="page-intro">
+    <div class="page-intro-title" data-i18n="intro_ccy_title">💱 Performance par devise</div>
+    <div class="page-intro-sub" data-i18n-html="intro_ccy_sub">Choisis une devise : tout le dashboard est recalculé sur <b>toutes les paires qui la contiennent</b> (ex. USD = EURUSD, GBPUSD, USDJPY, XAUUSD…). Le sens est déduit de l'ordre : un BUY EURUSD = <b>long EUR / short USD</b>.</div>
+  </div>
+  <div id="cx-empty" class="welcome-card" style="display:none"><div class="welcome-sub" data-i18n="ccy_empty">Aucun trade sur une paire de devises reconnue (ex. EURUSD, XAUUSD).</div></div>
+  <div id="cx-head"></div>
+  <div class="kpi-grid" id="cx-kpi-grid"></div>
+  <div class="gauge-row" id="cx-gauge-row"></div>
+  <div class="charts-row">
+    <div class="chart-card chart-card-lg">
+      <div class="eq-mode-row">
+        <div class="chart-card-title" data-i18n="ov_eq">Courbe de Capital</div>
+        <div class="eq-mode-toggle">
+          <button type="button" class="eq-mode-btn" data-mode="reel" onclick="setEqMode('reel')" data-i18n="eq_mode_reel">Réel</button>
+          <button type="button" class="eq-mode-btn" data-mode="brut" onclick="setEqMode('brut')" data-i18n="eq_mode_brut">Brut</button>
+        </div>
+      </div>
+      <canvas id="cx-eqChart" height="150"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="chart-card-title" data-i18n="ov_pnl30">P&L par Trade (30 derniers)</div>
+      <canvas id="cx-pnlBars" height="150"></canvas>
+    </div>
+  </div>
+  <div class="charts-row">
+    <div class="chart-card">
+      <div class="chart-card-title" data-i18n="ov_bypair">Performance par Paire</div>
+      <canvas id="cx-pairChart" height="180"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="chart-card-title" data-i18n="ov_byday">Wins par Jour de la Semaine</div>
+      <canvas id="cx-weekChart" height="180"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="chart-card-title" data-i18n="ov_rdist">Distribution R Final</div>
+      <canvas id="cx-rDistChart" height="180"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="chart-card-title" data-i18n="ov_bytype">Performance par Type de Trade</div>
+      <canvas id="cx-typeChart" height="180"></canvas>
+    </div>
+  </div>
+  <!-- Heatmap mensuelle (R par mois) -->
+  <div class="charts-row" id="cx-heatmap-row" style="display:none">
+    <div class="chart-card" style="grid-column:1/-1">
+      <div class="chart-card-title" data-i18n="ov_heatmap">HEATMAP MENSUELLE (R PAR MOIS)</div>
+      <div class="chart-card-sub" data-i18n="ov_heatmap_sub">Somme des R par mois, pondérés par le risque % réel en mode Réel. Survole une case pour le détail. Couleur = intensité relative au mois le plus extrême.</div>
+      <div class="heatmap-wrap"><div id="cx-heatmap-grid" class="heatmap-grid"></div></div>
+    </div>
+  </div>
+  <div class="charts-row" id="cx-extra-row">
+    <div class="chart-card" style="grid-column:1/-1">
+      <div class="chart-card-title" data-i18n="ccy_compare">COMPARAISON DES DEVISES</div>
+      <div id="cx-extra"></div>
     </div>
   </div>
 </div>
@@ -2701,7 +2754,7 @@ const STRINGS = {
   fr: {
     // Navigation
     nav_overview:"Vue d'ensemble", nav_trades:"Trades", nav_setups:"Setups",
-    nav_calendar:"Calendrier", nav_performance:"Performance", nav_monthly:"Mensuel",
+    nav_calendar:"Calendrier", nav_performance:"Performance", nav_currency:"Devises", intro_ccy_title:"💱 Performance par devise", intro_ccy_sub:"Choisis une devise : tout le dashboard est recalculé sur <b>toutes les paires qui la contiennent</b> (ex. USD = EURUSD, GBPUSD, USDJPY, XAUUSD…). Le sens est déduit de l'ordre : un BUY EURUSD = <b>long EUR / short USD</b>.", ccy_empty:"Aucun trade sur une paire de devises reconnue (ex. EURUSD, XAUUSD).", ccy_compare:"COMPARAISON DES DEVISES", nav_monthly:"Mensuel",
     nav_quarterly:"Trimestriel", nav_insights:"Insights", nav_leaks:"Fuites", nav_settings:"Réglages",
     // Overview + chrome (FR)
     btn_new_trade:"Nouveau Trade",
@@ -2714,7 +2767,7 @@ const STRINGS = {
     tip_new:"Nouveau trade", tip_close:"Fermer", tip_nav:"Naviguer le mois",
     ov_eq:"Courbe de Capital", ov_pnl30:"P&L par Trade (30 derniers)",
     eq_mode_reel:"Réel", eq_mode_brut:"Brut",
-    ov_bypair:"Performance par Paire", ov_byccy:"PERFORMANCE PAR DEVISE", ov_byccy_sub:"Chaque devise regroupe <b>toutes les paires</b> qui la contiennent (ex. USD = EURUSD, GBPUSD, USDJPY, XAUUSD…). Clique sur une devise pour voir son détail.", ov_byday:"Wins par Jour de la Semaine",
+    ov_bypair:"Performance par Paire", ov_byday:"Wins par Jour de la Semaine",
     ov_rdist:"Distribution R Final", ov_bytype:"Performance par Type de Trade",
     ov_heatmap:"HEATMAP MENSUELLE (R PAR MOIS)", ov_heatmap_sub:"Somme des R par mois, pondérés par le risque % réel en mode Réel. Survole une case pour le détail. Couleur = intensité relative au mois le plus extrême.",
     // Trades page (FR)
@@ -2925,7 +2978,7 @@ const STRINGS = {
   },
   en: {
     nav_overview:"Overview", nav_trades:"Trades", nav_setups:"Setups",
-    nav_calendar:"Calendar", nav_performance:"Performance", nav_monthly:"Monthly",
+    nav_calendar:"Calendar", nav_performance:"Performance", nav_currency:"Currencies", intro_ccy_title:"💱 Performance by currency", intro_ccy_sub:"Pick a currency: the whole dashboard is recalculated on <b>every pair that contains it</b> (e.g. USD = EURUSD, GBPUSD, USDJPY, XAUUSD…). Direction comes from the order: a BUY EURUSD = <b>long EUR / short USD</b>.", ccy_empty:"No trade on a recognised currency pair (e.g. EURUSD, XAUUSD).", ccy_compare:"CURRENCY COMPARISON", nav_monthly:"Monthly",
     nav_quarterly:"Quarterly", nav_insights:"Insights", nav_leaks:"Leaks", nav_settings:"Settings",
     // Overview + chrome (EN)
     btn_new_trade:"New Trade",
@@ -2938,7 +2991,7 @@ const STRINGS = {
     tip_new:"New trade", tip_close:"Close", tip_nav:"Navigate the month",
     ov_eq:"Equity Curve", ov_pnl30:"P&L per Trade (last 30)",
     eq_mode_reel:"Real", eq_mode_brut:"Raw",
-    ov_bypair:"Performance by Pair", ov_byccy:"PERFORMANCE BY CURRENCY", ov_byccy_sub:"Each currency groups <b>every pair</b> that contains it (e.g. USD = EURUSD, GBPUSD, USDJPY, XAUUSD…). Click a currency to see its detail.", ov_byday:"Wins by Day of Week",
+    ov_bypair:"Performance by Pair", ov_byday:"Wins by Day of Week",
     ov_rdist:"Final R Distribution", ov_bytype:"Performance by Trade Type",
     ov_heatmap:"MONTHLY HEATMAP (R PER MONTH)", ov_heatmap_sub:"Sum of R per month, weighted by actual risk % in Real mode. Hover a cell for details. Color = intensity relative to the most extreme month.",
     // Trades page (EN)
@@ -4370,31 +4423,18 @@ function generateInsights(ts){
 // ───────────────────────────────────────────
 //  OVERVIEW
 // ───────────────────────────────────────────
-function renderOverview(){
-  const all = tradesOfYear();
-  // ── Toutes les analyses de perf réelle ne comptent QUE les trades pris ──
-  const ts = all.filter(isTradePris);
-  const nPris = ts.length;
-  const nMissed = all.length - nPris;
+// Bloc dashboard réutilisable (KPIs, jauges, graphiques, heatmap) — P = préfixe des ids DOM.
+// Utilisé par la Vue d'ensemble (P='') et la page Devises (P='cx-'). Lecture seule.
+function renderDashBlock(ts, P, opts={}){
+  const $el = k => document.getElementById(P+k);
   const s = calcStats(ts);
-  // Erreur de chargement ≠ compte vide : on n'affiche JAMAIS « premier trade » sur erreur.
-  const errCard = document.getElementById('load-error-card');
-  if (errCard) errCard.style.display = tradesLoadError ? 'block' : 'none';
-  document.getElementById('welcome-card').style.display = (!tradesLoadError && trades.length===0) ? 'block' : 'none';
-
-  // ── Compteur discret trades pris / trades manqués ──
-  const pc = document.getElementById('pris-counter');
-  if (pc){
-    pc.innerHTML = (all.length === 0) ? '' : `
-      <span class="pc-pill pc-pris"><span class="pc-dot"></span><span class="pc-num">${nPris}</span> ${L('trade'+(nPris>1?'s':'')+' pris','trade'+(nPris>1?'s':'')+' taken')}</span>
-      <span class="pc-pill pc-missed"><span class="pc-dot"></span><span class="pc-num">${nMissed}</span> ${L('trade'+(nMissed>1?'s':'')+' manqué'+(nMissed>1?'s':''),'trade'+(nMissed>1?'s':'')+' missed')}</span>`;
-  }
   // P&L en argent (optionnel) — même sous-ensemble de trades que les stats R (ts)
   const acctOn = hasAccountSetup();
+  const acctFull = acctOn && !opts.subset; // solde & perf du compte = globaux, pas pour un sous-ensemble
   const totalRMoney = acctOn ? sumMoneyPnL(ts) : null;
-  const balance = acctOn ? currentBalance() : null;
-  const perfPct = acctOn ? accountPerformancePct() : null;
-  document.getElementById('kpi-grid').innerHTML = `
+  const balance = acctFull ? currentBalance() : null;
+  const perfPct = acctFull ? accountPerformancePct() : null;
+  $el('kpi-grid').innerHTML = `
     <div class="kpi"><div class="kpi-label">Total Trades</div><div class="kpi-value">${s.total}</div><div class="kpi-sub">${s.wins}W · ${s.losses}L</div></div>
     <div class="kpi"><div class="kpi-label">Win Rate</div><div class="kpi-value ora">${s.winRate.toFixed(1)}%</div></div>
     <div class="kpi"><div class="kpi-label">Total R</div><div class="kpi-value ${s.totalR>=0?'pos':'neg'}">${s.totalR>0?'+':''}${s.totalR}R</div>${totalRMoney!==null?`<div class="kpi-sub" style="font-family:'JetBrains Mono','SF Mono',Menlo,monospace">${formatMoney(totalRMoney)}</div>`:''}</div>
@@ -4405,7 +4445,7 @@ function renderOverview(){
     <div class="kpi"><div class="kpi-label">Avg Win</div><div class="kpi-value pos">+${s.avgWin}R</div></div>
     <div class="kpi"><div class="kpi-label">Avg Loss</div><div class="kpi-value neg">-${s.avgLoss}R</div></div>
     <div class="kpi"><div class="kpi-label">${L('Drawdown Max','Max Drawdown')}</div><div class="kpi-value ${s.maxDD>0?'neg':''}">${s.maxDD>0?'-':''}${s.maxDD}R</div><div class="kpi-sub">${L('plus forte baisse depuis un sommet','largest drop from a peak')}</div></div>
-    ${acctOn ? `
+    ${acctFull ? `
     <div class="kpi"><div class="kpi-label">${L('Solde actuel','Current balance')}</div><div class="kpi-value" style="font-family:'JetBrains Mono','SF Mono',Menlo,monospace">${formatMoney(balance).replace(/^[+-]/,'')}</div></div>
     <div class="kpi"><div class="kpi-label">${L('Performance du compte','Account performance')}</div><div class="kpi-value ${perfPct>=0?'pos':'neg'}">${perfPct>=0?'+':''}${perfPct.toFixed(1)}%</div></div>
     ` : ''}
@@ -4415,29 +4455,29 @@ function renderOverview(){
   const lossesArr = lossesMarked(ts);
   const evitCount = lossesArr.filter(t=>perteEvitable(t)==='oui').length;
   const evitPct = lossesArr.length ? Math.round(evitCount/lossesArr.length*100) : 0;
-  document.getElementById('gauge-row').innerHTML = `
+  $el('gauge-row').innerHTML = `
     <div class="gauge-card">
       <div class="gauge-label">Win Rate</div>
-      <div class="gauge-ring-wrap"><canvas id="gWR"></canvas>
+      <div class="gauge-ring-wrap"><canvas id="${P}gWR"></canvas>
         <div class="gauge-center"><div class="gauge-val">${s.winRate.toFixed(0)}%</div></div>
       </div>
     </div>
     <div class="gauge-card">
       <div class="gauge-label">${L('Trades Pris','Trades Taken')}</div>
-      <div class="gauge-ring-wrap"><canvas id="gTP"></canvas>
+      <div class="gauge-ring-wrap"><canvas id="${P}gTP"></canvas>
         <div class="gauge-center"><div class="gauge-val">${s.total}</div><div class="gauge-sub">trades</div></div>
       </div>
     </div>
     <div class="gauge-card">
       <div class="gauge-label">${L('Pertes évitables','Avoidable losses')}</div>
-      <div class="gauge-ring-wrap"><canvas id="gBT"></canvas>
+      <div class="gauge-ring-wrap"><canvas id="${P}gBT"></canvas>
         <div class="gauge-center"><div class="gauge-val">${lossesArr.length?evitPct+'%':'—'}</div></div>
       </div>
     </div>
   `;
-  dc('gWR'); ch['gWR'] = new Chart(document.getElementById('gWR'),{ type:'doughnut', data:{datasets:[{data:[s.winRate,100-s.winRate],backgroundColor:['#ff9f0a','#2c2c2e'],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
-  dc('gTP'); ch['gTP'] = new Chart(document.getElementById('gTP'),{ type:'doughnut', data:{datasets:[{data:[s.wins,s.losses,s.total-s.wins-s.losses],backgroundColor:['#30d158','#ff453a','#2c2c2e'],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
-  dc('gBT'); ch['gBT'] = new Chart(document.getElementById('gBT'),{ type:'doughnut', data:{datasets:[{data:[evitCount,Math.max(0,lossesArr.length-evitCount)],backgroundColor:['#ff453a','#2c2c2e'],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
+  dc(P+'gWR'); ch[P+'gWR'] = new Chart($el('gWR'),{ type:'doughnut', data:{datasets:[{data:[s.winRate,100-s.winRate],backgroundColor:['#ff9f0a','#2c2c2e'],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
+  dc(P+'gTP'); ch[P+'gTP'] = new Chart($el('gTP'),{ type:'doughnut', data:{datasets:[{data:[s.wins,s.losses,s.total-s.wins-s.losses],backgroundColor:['#30d158','#ff453a','#2c2c2e'],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
+  dc(P+'gBT'); ch[P+'gBT'] = new Chart($el('gBT'),{ type:'doughnut', data:{datasets:[{data:[evitCount,Math.max(0,lossesArr.length-evitCount)],backgroundColor:['#ff453a','#2c2c2e'],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
 
   // Ordre chronologique basé sur la date EFFECTIVE (prise de position, repli sur création)
   const tsChrono = ts.slice().sort((a,b)=> (getTradeDate(a)||'').localeCompare(getTradeDate(b)||''));
@@ -4455,8 +4495,8 @@ function renderOverview(){
     let eq = 0;
     eqData = eqTs.map(t=>{ eq+=rrfNum(t); return +eq.toFixed(2); });
   }
-  dc('eqChart');
-  ch['eqChart'] = new Chart(document.getElementById('eqChart'),{
+  dc(P+'eqChart');
+  ch[P+'eqChart'] = new Chart($el('eqChart'),{
     type:'line',
     data:{ labels:eqTs.map((_,i)=>i+1), datasets:[{ data:eqData, borderColor:'#ff9f0a', backgroundColor:'rgba(255,159,10,.1)', fill:true, tension:.4, pointRadius:0, borderWidth:2 }] },
     options: chartDefaults({
@@ -4481,8 +4521,8 @@ function renderOverview(){
 
   // P&L bars 30 — uniquement R/R final numériques valides (30 derniers par date effective)
   const l30 = eqTs.slice(-30);
-  dc('pnlBars');
-  ch['pnlBars'] = new Chart(document.getElementById('pnlBars'),{
+  dc(P+'pnlBars');
+  ch[P+'pnlBars'] = new Chart($el('pnlBars'),{
     type:'bar',
     data:{ labels:l30.map(t=>t.pair), datasets:[{ data:l30.map(t=>rrfNum(t)), backgroundColor:l30.map(t=>rrfNum(t)>=0?'rgba(48,209,88,.8)':'rgba(255,69,58,.8)'), borderRadius:4 }] },
     options: chartDefaults({responsive:true,animation:{duration:400}})
@@ -4490,10 +4530,10 @@ function renderOverview(){
 
   // P&L by pair
   const pairMap={};
-  ts.forEach(t=>{ pairMap[t.pair]=(pairMap[t.pair]||0)+(t.rrf||0); });
+  ts.forEach(t=>{ const k=String(t.pair||'').toUpperCase().trim(); pairMap[k]=(pairMap[k]||0)+(t.rrf||0); }); // regroupe usdjpy / USDJPY
   const pKeys = Object.keys(pairMap).sort((a,b)=>pairMap[b]-pairMap[a]);
-  dc('pairChart');
-  ch['pairChart'] = new Chart(document.getElementById('pairChart'),{
+  dc(P+'pairChart');
+  ch[P+'pairChart'] = new Chart($el('pairChart'),{
     type:'bar',
     data:{ labels:pKeys, datasets:[{ data:pKeys.map(k=>+pairMap[k].toFixed(2)), backgroundColor:pKeys.map(k=>pairMap[k]>=0?'rgba(48,209,88,.7)':'rgba(255,69,58,.7)'), borderRadius:4 }] },
     options: chartDefaults({responsive:true,animation:{duration:400}})
@@ -4503,8 +4543,8 @@ function renderOverview(){
   const wdNames = currentLang==='en' ? ['Mon','Tue','Wed','Thu','Fri'] : ['Lun','Mar','Mer','Jeu','Ven'];
   const wdWins = wdNames.map((_,i)=>ts.filter(t=>new Date(getTradeDate(t)).getDay()===(i+1)&&isWin(t)).length);
   const wdTotal= wdNames.map((_,i)=>ts.filter(t=>new Date(getTradeDate(t)).getDay()===(i+1)).length);
-  dc('weekChart');
-  ch['weekChart'] = new Chart(document.getElementById('weekChart'),{
+  dc(P+'weekChart');
+  ch[P+'weekChart'] = new Chart($el('weekChart'),{
     type:'bar',
     data:{ labels:wdNames, datasets:[
       {label:'Wins',data:wdWins,backgroundColor:'rgba(48,209,88,.7)',borderRadius:4},
@@ -4516,8 +4556,8 @@ function renderOverview(){
   // R distribution
   const buckets = [-2,-1.5,-1,-.5,0,.5,1,1.5,2,3,4];
   const counts = buckets.map((b,i)=>ts.filter(t=>{ const r=t.rrf||0; return r>=b&&(i===buckets.length-1||r<buckets[i+1]); }).length);
-  dc('rDistChart');
-  ch['rDistChart'] = new Chart(document.getElementById('rDistChart'),{
+  dc(P+'rDistChart');
+  ch[P+'rDistChart'] = new Chart($el('rDistChart'),{
     type:'bar',
     data:{ labels:buckets.map((b,i)=>i<buckets.length-1?`${b}~${buckets[i+1]}`:`${b}+`), datasets:[{ data:counts, backgroundColor:buckets.map(b=>b<0?'rgba(255,69,58,.7)':'rgba(48,209,88,.7)'), borderRadius:4 }] },
     options: chartDefaults({responsive:true,animation:{duration:400}})
@@ -4527,15 +4567,35 @@ function renderOverview(){
   const typeR={};
   ts.forEach(t=>{ if(!t.type) return; const k=t.type.split(' ').slice(0,2).join(' '); typeR[k]=(typeR[k]||[]).concat(t.rrf||0); });
   const typeKeys=Object.keys(typeR);
-  dc('typeChart');
-  ch['typeChart'] = new Chart(document.getElementById('typeChart'),{
+  dc(P+'typeChart');
+  ch[P+'typeChart'] = new Chart($el('typeChart'),{
     type:'bar',
     data:{ labels:typeKeys.map(k=>k.length>12?k.slice(0,12)+'…':k), datasets:[{ data:typeKeys.map(k=>{const arr=typeR[k];return+(arr.reduce((s,v)=>s+v,0)/arr.length).toFixed(2);}), backgroundColor:'rgba(255,159,10,.75)', borderRadius:4 }] },
     options: chartDefaults({responsive:true,animation:{duration:400}})
   });
 
-  renderCurrencyPerf(ts);
-  renderMonthlyHeatmap(ts);
+  renderMonthlyHeatmap(ts, P);
+}
+
+function renderOverview(){
+  const all = tradesOfYear();
+  // ── Toutes les analyses de perf réelle ne comptent QUE les trades pris ──
+  const ts = all.filter(isTradePris);
+  const nPris = ts.length;
+  const nMissed = all.length - nPris;
+  // Erreur de chargement ≠ compte vide : on n'affiche JAMAIS « premier trade » sur erreur.
+  const errCard = document.getElementById('load-error-card');
+  if (errCard) errCard.style.display = tradesLoadError ? 'block' : 'none';
+  document.getElementById('welcome-card').style.display = (!tradesLoadError && trades.length===0) ? 'block' : 'none';
+
+  // ── Compteur discret trades pris / trades manqués ──
+  const pc = document.getElementById('pris-counter');
+  if (pc){
+    pc.innerHTML = (all.length === 0) ? '' : `
+      <span class="pc-pill pc-pris"><span class="pc-dot"></span><span class="pc-num">${nPris}</span> ${L('trade'+(nPris>1?'s':'')+' pris','trade'+(nPris>1?'s':'')+' taken')}</span>
+      <span class="pc-pill pc-missed"><span class="pc-dot"></span><span class="pc-num">${nMissed}</span> ${L('trade'+(nMissed>1?'s':'')+' manqué'+(nMissed>1?'s':''),'trade'+(nMissed>1?'s':'')+' missed')}</span>`;
+  }
+  renderDashBlock(ts, '');
 }
 
 // ───────────────────────────────────────────
@@ -4543,14 +4603,13 @@ function renderOverview(){
 //  Une devise (USD, EUR…) regroupe toutes les paires qui la contiennent.
 //  Sens : BUY EURUSD = long EUR / short USD. Lecture seule (aucune écriture en base).
 // ───────────────────────────────────────────
-const KNOWN_CCY = ['USD','EUR','GBP','JPY','CHF','CAD','AUD','NZD','XAU','XAG','BTC','ETH','SEK','NOK','DKK','SGD','HKD','MXN','ZAR','TRY','PLN','CNH','CNY'];
 let ccySel = null;
-// Renvoie [base, quote] ou null si l'actif n'est pas une paire de devises reconnue
+// Renvoie [base, quote] ou null si l'actif n'est pas une paire de devises reconnue.
+// Tolère la casse et les suffixes : "usdjpy", "EUR/USD", "NZDCHF (Add-In)", "EURUSD.m"…
 function pairCurrencies(pair){
-  const p = String(pair||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-  if (p.length===6 && /^[A-Z]{6}$/.test(p)) return [p.slice(0,3), p.slice(3)];
-  const b = KNOWN_CCY.find(c=>p.startsWith(c)), q = KNOWN_CCY.find(c=>p.endsWith(c));
-  if (b && q && p.length===b.length+q.length && b!==q) return [b,q];
+  const p = String(pair||'').toUpperCase().trim().replace(/^([A-Z]{3})[\/\-_. ]([A-Z]{3})/,'$1$2');
+  const m = p.match(/^([A-Z]{3})([A-Z]{3})(?![A-Z])/);
+  if (m && m[1]!==m[2]) return [m[1], m[2]];
   return null;
 }
 // 'long' / 'short' sur la devise c, ou null si ordre inconnu
@@ -4561,46 +4620,39 @@ function ccySide(t, c){
   if (!buy && !sell) return null;
   return (cc[0]===c) === buy ? 'long' : 'short';
 }
-function setCcySel(c){ ccySel = c; renderCurrencyPerf(tradesOfYear().filter(isTradePris)); }
-function renderCurrencyPerf(ts){
-  const row = document.getElementById('ccy-row'), body = document.getElementById('ccy-body');
-  if (!row || !body) return;
+function setCcySel(c){ ccySel = c; renderCurrencyPage(); }
+function renderCurrencyPage(){
+  const ts = tradesOfYear().filter(isTradePris);
+  const head = document.getElementById('cx-head'), extra = document.getElementById('cx-extra');
+  const page = document.getElementById('page-currency');
+  if (!head || !extra || !page) return;
   const groups = {};
   ts.forEach(t=>{ const cc = pairCurrencies(t.pair); if(!cc) return; cc.forEach(c=>{ (groups[c]=groups[c]||[]).push(t); }); });
   const keys = Object.keys(groups).sort((a,b)=>groups[b].length-groups[a].length || a.localeCompare(b));
-  if (!keys.length){ row.style.display='none'; return; }
-  row.style.display='';
+  const empty = !keys.length;
+  document.getElementById('cx-empty').style.display = empty ? 'block' : 'none';
+  page.querySelectorAll(':scope > .kpi-grid, :scope > .gauge-row, :scope > .charts-row').forEach(e=>{ e.style.visibility = empty ? 'hidden' : ''; });
+  head.innerHTML = '';
+  if (empty) return;
   if (!ccySel || !groups[ccySel]) ccySel = groups.USD ? 'USD' : keys[0];
-  const c = ccySel, g = groups[c], s = calcStats(g);
+  const c = ccySel, g = groups[c];
   const sgn = v => (v>0?'+':'')+v;
   const cls = v => v>0?'pos':v<0?'neg':'';
   const mini = ts2 => { const x = calcStats(ts2); return x.total ? `${x.total} trades · WR <b>${x.winRate.toFixed(0)}%</b> · <span class="${cls(x.totalR)}">${sgn(x.totalR)}R</span> · PF ${x.pf}` : '—'; };
   const longT = g.filter(t=>ccySide(t,c)==='long'), shortT = g.filter(t=>ccySide(t,c)==='short');
-  const byPair = {}; g.forEach(t=>{ const k=String(t.pair||'').toUpperCase(); (byPair[k]=byPair[k]||[]).push(t); });
-  const pairRows = Object.keys(byPair).map(k=>[k,calcStats(byPair[k])]).sort((a,b)=>b[1].totalR-a[1].totalR);
-  const kpi = (lab,val,c2='',sub='') => `<div class="kpi"><div class="kpi-label">${lab}</div><div class="kpi-value ${c2}">${val}</div>${sub?`<div class="kpi-sub">${sub}</div>`:''}</div>`;
-  const acctOn = hasAccountSetup();
-  body.innerHTML = `
+  head.innerHTML = `
     <div class="ccy-chips">${keys.map(k=>`<button type="button" class="ccy-chip ${k===c?'active':''}" onclick="setCcySel('${k}')">${k}<span class="ccy-n">${groups[k].length}</span></button>`).join('')}</div>
-    <div class="ccy-kpis">
-      ${kpi('Trades', s.total, '', `${s.wins}W · ${s.losses}L`)}
-      ${kpi('Win Rate', s.winRate.toFixed(1)+'%', 'ora')}
-      ${kpi('Total R', sgn(s.totalR)+'R', cls(s.totalR), acctOn?formatMoney(sumMoneyPnL(g)):'')}
-      ${kpi(L('R moyen/trade','Avg R/trade'), sgn(s.avgR)+'R', cls(s.avgR))}
-      ${kpi('Profit Factor', s.pf, 'ora')}
-      ${kpi('Expectancy', sgn(s.expectancy)+'R', cls(s.expectancy))}
-      ${kpi('Avg Win', '+'+s.avgWin+'R', 'pos')}
-      ${kpi('Avg Loss', '-'+s.avgLoss+'R', 'neg')}
-      ${kpi(L('Drawdown Max','Max Drawdown'), (s.maxDD>0?'-':'')+s.maxDD+'R', s.maxDD>0?'neg':'')}
-    </div>
     <div class="ccy-split">
-      <div class="ccy-box"><div class="ccy-box-t">📈 ${L('Long','Long')} ${c}</div>${mini(longT)}</div>
-      <div class="ccy-box"><div class="ccy-box-t">📉 ${L('Short','Short')} ${c}</div>${mini(shortT)}</div>
-      <div class="ccy-box"><div class="ccy-box-t">${L('Par paire','By pair')}</div>${pairRows.map(([k,x])=>`<div>${escapeHtml(k)} · ${x.total} · WR ${x.winRate.toFixed(0)}% · <span class="${cls(x.totalR)}">${sgn(x.totalR)}R</span></div>`).join('')}</div>
-    </div>
-    <div class="ccy-table-wrap"><table class="ccy-table">
-      <thead><tr><th>${L('Devise','Currency')}</th><th>Trades</th><th>W/L</th><th>Win Rate</th><th>Total R</th><th>${L('R moyen','Avg R')}</th><th>PF</th><th>Expectancy</th></tr></thead>
-      <tbody>${keys.map(k=>{ const x=calcStats(groups[k]); return `<tr class="ccy-row ${k===c?'active':''}" onclick="setCcySel('${k}')"><td><b>${k}</b></td><td>${x.total}</td><td>${x.wins}/${x.losses}</td><td>${x.winRate.toFixed(1)}%</td><td class="${cls(x.totalR)}">${sgn(x.totalR)}R</td><td class="${cls(x.avgR)}">${sgn(x.avgR)}R</td><td>${x.pf}</td><td class="${cls(x.expectancy)}">${sgn(x.expectancy)}R</td></tr>`; }).join('')}</tbody>
+      <div class="ccy-box"><div class="ccy-box-t">📈 Long ${c}</div>${mini(longT)}</div>
+      <div class="ccy-box"><div class="ccy-box-t">📉 Short ${c}</div>${mini(shortT)}</div>
+    </div>`;
+  // Même dashboard que la Vue d'ensemble, sur les trades de la devise (paires normalisées en majuscules)
+  const gNorm = g.map(t=>({ ...t, pair: String(t.pair||'').toUpperCase().trim() }));
+  renderDashBlock(gNorm, 'cx-', { subset:true });
+  syncEqModeButtons();
+  extra.innerHTML = `<div class="ccy-table-wrap"><table class="ccy-table">
+      <thead><tr><th>${L('Devise','Currency')}</th><th>Trades</th><th>W/L</th><th>Win Rate</th><th>Total R</th><th>${L('R moyen','Avg R')}</th><th>PF</th><th>Expectancy</th><th>${L('Drawdown Max','Max DD')}</th></tr></thead>
+      <tbody>${keys.map(k=>{ const x=calcStats(groups[k]); return `<tr class="ccy-row ${k===c?'active':''}" onclick="setCcySel('${k}')"><td><b>${k}</b></td><td>${x.total}</td><td>${x.wins}/${x.losses}</td><td>${x.winRate.toFixed(1)}%</td><td class="${cls(x.totalR)}">${sgn(x.totalR)}R</td><td class="${cls(x.avgR)}">${sgn(x.avgR)}R</td><td>${x.pf}</td><td class="${cls(x.expectancy)}">${sgn(x.expectancy)}R</td><td class="${x.maxDD>0?'neg':''}">${x.maxDD>0?'-':''}${x.maxDD}R</td></tr>`; }).join('')}</tbody>
     </table></div>`;
 }
 
@@ -4612,9 +4664,9 @@ function renderCurrencyPerf(ts){
 //  pondérés par le risque % réel en mode Réel. Réutilise les trades en mémoire (`ts`,
 //  déjà filtrés par les filtres du dashboard : année du journal, trades pris).
 // ───────────────────────────────────────────
-function renderMonthlyHeatmap(ts){
-  const wrap = document.getElementById('heatmap-row');
-  const grid = document.getElementById('heatmap-grid');
+function renderMonthlyHeatmap(ts, P=''){
+  const wrap = document.getElementById(P+'heatmap-row');
+  const grid = document.getElementById(P+'heatmap-grid');
   if(!wrap || !grid) return;
 
   const acctOn = hasAccountSetup();
@@ -6967,6 +7019,7 @@ function refreshCurrentPage(){
   else if(currentPage==='trades') renderTradesTable();
   else if(currentPage==='setups') renderSetups();
   else if(currentPage==='calendar') renderCalendar();
+  else if(currentPage==='currency') renderCurrencyPage();
   else if(currentPage==='perf') renderPerf();
   else if(currentPage==='monthly') renderMonthly();
   else if(currentPage==='quarterly') renderQuarterly();
