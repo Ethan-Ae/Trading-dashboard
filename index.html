@@ -5487,6 +5487,7 @@ function buildPanelHTML(t){
       <button type="button" class="analysis-expand-btn" onclick="${expandBtnCall(t.id,'psy',L('État Psychologique','Psychological State'),'#panel-psy',L('Comment tu te sentais avant / pendant le trade…','How you felt before / during the trade…'))}" title="${L('Agrandir','Expand')}" aria-label="${L('Agrandir','Expand')}">⤢</button>
       <textarea id="panel-psy" class="field-textarea" style="padding-right:34px" placeholder="${L('Comment tu te sentais avant / pendant le trade…','How you felt before / during the trade…')}" onchange="updateField(${t.id},'psy',this.value)" oninput="syncFieldOverlay(${t.id},'psy',this.value)">${t.psy||''}</textarea>
     </div>
+    ${photoSectionHTML(t,'prelevel',L('🎯 Niveau intéressant','🎯 Key level'),L('(le niveau repéré avant la prise de position)','(the level spotted before taking the position)'),true)}
     ${photoSectionHTML(t,'exec',L('📸 Exécution','📸 Execution'),L('(toutes tes prises de position)','(all your entries)'),true)}
     ${photoSectionHTML(t,'addin','➕ Add-in',L('(une 2ᵉ position prise dans la première)','(a 2nd position taken within the first)'),true)}
     ${photoSectionHTML(t,'mgmt','🔄 Management',L('(suis ton raisonnement étape par étape)','(follow your reasoning step by step)'),true)}
@@ -5952,7 +5953,7 @@ document.addEventListener('paste', async function(e){
   if(activeTrade){
     const key = pasteTargetKey || 'exec';
     addPhoto(activeTrade.id, key, dataUrl);
-    const names=currentLang==='en'?{exec:'Execution',addin:'Add-in',mgmt:'Management',close:'Close',after:'After position',confluences:'Reason images'}:{exec:'Exécution',addin:'Add-in',mgmt:'Management',close:'Clôture',after:'Après position',confluences:'Images des raisons'};
+    const names=currentLang==='en'?{prelevel:'Key level',exec:'Execution',addin:'Add-in',mgmt:'Management',close:'Close',after:'After position',confluences:'Reason images'}:{prelevel:'Niveau intéressant',exec:'Exécution',addin:'Add-in',mgmt:'Management',close:'Clôture',after:'Après position',confluences:'Images des raisons'};
     showToast(L('📸 Image ajoutée dans "','📸 Image added to "') + (names[key]||key) + '"');
     return;
   }
