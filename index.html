@@ -2660,7 +2660,8 @@ body.no-scroll { overflow: hidden; }
         <textarea id="m-psy" class="field-textarea" placeholder="Comment tu te sentais avant / pendant le trade…" data-i18n-ph="am_psy_ph"></textarea>
       </div>
       <div class="form-group" style="grid-column:span 2">
-        <label data-i18n="am_screenshot">Screenshot d'Exécution</label>
+        <label data-i18n="am_screenshot">🎯 Niveau intéressant</label>
+        <textarea id="m-prelevel-note" class="field-textarea" style="min-height:56px;margin-bottom:8px" placeholder="Le niveau repéré avant la prise de position…" data-i18n-ph="am_prelevel_ph"></textarea>
         <div id="m-ss-slot" class="ss-slot" style="height:90px;"
           ondragover="event.preventDefault();this.classList.add('drag-over')"
           ondragleave="this.classList.remove('drag-over')"
@@ -2788,7 +2789,7 @@ const STRINGS = {
     am_result:"Résultat", am_retails:"Position vs Retails", am_ifclosed:"(si clôturé)", am_goodtrade:"Bon Trade ?",
     am_errors:"Erreurs", am_reasons:"Raisons & Confluences", am_reasons_ph:"Décris tes confluences, la raison du trade…",
     am_emotions:"Émotions", am_psy:"État Psychologique", am_psy_ph:"Comment tu te sentais avant / pendant le trade…",
-    am_screenshot:"Screenshot d'Exécution", am_drag:"Glisser une image ou <span style=\"color:var(--orange)\">Ctrl+V</span>",
+    am_screenshot:"🎯 Niveau intéressant", am_prelevel_ph:"Le niveau repéré avant la prise de position…", am_drag:"Glisser une image ou <span style=\"color:var(--orange)\">Ctrl+V</span>",
     am_cancel:"Annuler", am_save:"Enregistrer",
     // Monthly / Quarterly (FR)
     mm_equity:"Équité cumulée", mm_equity_sub:"R cumulés trade par trade",
@@ -3012,7 +3013,7 @@ const STRINGS = {
     am_result:"Result", am_retails:"Position vs Retail", am_ifclosed:"(if closed)", am_goodtrade:"Good Trade?",
     am_errors:"Errors", am_reasons:"Reasons & Confluences", am_reasons_ph:"Describe your confluences, the reason for the trade…",
     am_emotions:"Emotions", am_psy:"Psychological State", am_psy_ph:"How you felt before / during the trade…",
-    am_screenshot:"Execution Screenshot", am_drag:"Drag an image or <span style=\"color:var(--orange)\">Ctrl+V</span>",
+    am_screenshot:"🎯 Key level", am_prelevel_ph:"The level spotted before taking the position…", am_drag:"Drag an image or <span style=\"color:var(--orange)\">Ctrl+V</span>",
     am_cancel:"Cancel", am_save:"Save",
     // Monthly / Quarterly (EN)
     mm_equity:"Cumulative equity", mm_equity_sub:"Cumulative R trade by trade",
@@ -6005,6 +6006,7 @@ function openAddModal(){
   const emoGroup = document.getElementById('m-emotions-group');
   if(emoGroup) emoGroup.innerHTML = EMOTIONS.map(e=>`<button type="button" class="emoji-btn" data-val="${e.label}" style="font-size:.74rem;padding:4px 10px" onclick="toggleModalErr(this)">${e.emoji} ${tVal(e.label)}</button>`).join('');
   modalExecScreenshot = null;
+  const plNote = document.getElementById('m-prelevel-note'); if(plNote) plNote.value='';
   const slot = document.getElementById('m-ss-slot');
   slot.querySelectorAll('img').forEach(i=>i.remove());
   document.getElementById('m-ss-icon').style.display='';
@@ -6186,12 +6188,14 @@ async function saveTrade(){
     extra_data['Date Prise de Position']=`${pd}/${pm}/${py}`;
   }
   if(emotions.length) extra_data.emotions=emotions;
+  const prelevelNote=(document.getElementById('m-prelevel-note')||{}).value||'';
+  if(prelevelNote.trim()) extra_data.note_prelevel=prelevelNote;
   const newTrade = {
     id:Date.now(), pair, date, close_date:closeDate, prise:true, tf, ordre, risk, rri, result, rrf,
     jour, hold, type, tend, retails, errs, bonTrade: null,
     manageTrade: manageTrade || null,
     confluences, psy, checklist: CHECKLIST.map(()=>false), extra_data,
-    screenshots:{exec:modalExecScreenshot,mgmt:[],close:null}
+    screenshots:{prelevel:modalExecScreenshot?[modalExecScreenshot]:[],mgmt:[],close:null}
   };
   newTrade._ssLoaded = true; // screenshots connus localement → pas de fetch nécessaire
   trades.unshift(newTrade);
