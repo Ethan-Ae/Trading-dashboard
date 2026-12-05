@@ -5947,16 +5947,18 @@ document.addEventListener('paste', async function(e){
   }
   if(!dataUrl) return;
 
+  // Le modal d'ajout (au premier plan) est prioritaire : sinon l'image partait sur le
+  // trade dont le panneau était resté ouvert derrière.
+  if(modalOpen){
+    applyModalScreenshot(dataUrl);
+    showToast(L('📸 Image collée','📸 Image pasted'));
+    return;
+  }
   if(activeTrade){
     const key = pasteTargetKey || 'exec';
     addPhoto(activeTrade.id, key, dataUrl);
     const names=currentLang==='en'?{prelevel:'Key level',exec:'Execution',addin:'Add-in',mgmt:'Management',close:'Close',after:'After position',confluences:'Reason images'}:{prelevel:'Niveau intéressant',exec:'Exécution',addin:'Add-in',mgmt:'Management',close:'Clôture',after:'Après position',confluences:'Images des raisons'};
     showToast(L('📸 Image ajoutée dans "','📸 Image added to "') + (names[key]||key) + '"');
-    return;
-  }
-  if(modalOpen){
-    applyModalScreenshot(dataUrl);
-    showToast(L('📸 Image collée','📸 Image pasted'));
   }
 });
 
