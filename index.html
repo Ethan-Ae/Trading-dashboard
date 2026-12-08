@@ -2184,7 +2184,7 @@ body.no-scroll { overflow: hidden; }
         </div>
       </div>
       <textarea id="set-trade-template" class="field-textarea" style="min-height:160px;font-family:'JetBrains Mono','SF Mono',Menlo,monospace;font-size:.82rem"
-                data-i18n-ph="set_tpl_ph" placeholder="Ex :&#10;Setup :&#10;Contexte HTF :&#10;Entrée :&#10;Stop / TP :&#10;Ce que j'ai bien fait :&#10;À améliorer :"></textarea>
+                oninput="onTradeTemplateInput(this.value)" data-i18n-ph="set_tpl_ph" placeholder="Ex :&#10;Setup :&#10;Contexte HTF :&#10;Entrée :&#10;Stop / TP :&#10;Ce que j'ai bien fait :&#10;À améliorer :"></textarea>
       <div style="display:flex;justify-content:flex-end;margin-top:10px">
         <button class="btn-orange" onclick="saveTradeTemplate()" data-i18n="set_save" style="white-space:nowrap">💾 Enregistrer</button>
       </div>
@@ -3597,24 +3597,57 @@ function setMonthlyNote(key,val){
 // Colonne user_preferences.trade_template (text). Chargement/sauvegarde ISOLÉS :
 // si la colonne n'existe pas encore, seul le modèle retombe sur le cache local,
 // sans bloquer ni écraser les autres préférences.
-let TRADE_TEMPLATE = (()=>{ try{ return localStorage.getItem('trade_template')||''; }catch(e){ return ''; } })();
+// Cache local par utilisateur (clé incluant l'id) pour ne jamais mélanger deux comptes.
+let TRADE_TEMPLATE = '';
+function _tplKey(){ return 'trade_template_'+(currentUser&&currentUser.id||'anon'); }
+function _tplCache(v){ try{ if(v===undefined) return localStorage.getItem(_tplKey()); localStorage.setItem(_tplKey(), v); }catch(e){ return null; } }
+let _tplTimer = null;
+// Saisie : mise à jour immédiate en mémoire + cache, sauvegarde en base (debounce)
+function onTradeTemplateInput(v){
+  TRADE_TEMPLATE = v;
+  _tplCache(v);
+  clearTimeout(_tplTimer);
+  _tplTimer = setTimeout(()=>pushTradeTemplate(false), 800);
+}
 function saveTradeTemplate(){
   const el = document.getElementById('set-trade-template');
-  TRADE_TEMPLATE = el ? el.value.replace(/\s+$/,'') : '';
-  try{ localStorage.setItem('trade_template', TRADE_TEMPLATE); }catch(e){}
-  savePrefColumn('trade_template', TRADE_TEMPLATE);
-  if(typeof showToast==='function') showToast(t('set_saved'));
+  if(el){ TRADE_TEMPLATE = el.value.replace(/\s+$/,''); _tplCache(TRADE_TEMPLATE); }
+  clearTimeout(_tplTimer);
+  pushTradeTemplate(true);
+}
+// Sauvegarde ciblée : ne touche QUE la colonne trade_template (jamais les autres réglages)
+async function pushTradeTemplate(withToast){
+  if(!currentUser) return;
+  try{
+    const { error } = await sb.from('user_preferences').upsert({ user_id: currentUser.id, trade_template: TRADE_TEMPLATE }, { onConflict:'user_id' });
+    if(error){
+      console.error('[Template] save error', error);
+      if(typeof showToast==='function') showToast(L('⚠️ Modèle non enregistré en ligne : ','⚠️ Template not saved online: ')+(error.message||''), true);
+      return;
+    }
+    if(withToast && typeof showToast==='function') showToast(t('set_saved'));
+  }catch(e){
+    console.error('[Template] exception', e);
+    if(typeof showToast==='function') showToast(L('⚠️ Modèle non enregistré (réseau)','⚠️ Template not saved (network)'), true);
+  }
 }
 async function loadTradeTemplate(){
   if(!currentUser) return;
+  const cached = _tplCache();
+  TRADE_TEMPLATE = cached || '';
   try{
     const { data, error } = await sb.from('user_preferences').select('trade_template').eq('user_id', currentUser.id).maybeSingle();
-    if(error){ console.warn('[Template] load skipped (colonne absente ?) — cache local conservé', error.message); return; }
-    if(data){
-      TRADE_TEMPLATE = (typeof data.trade_template==='string') ? data.trade_template : '';
-      try{ localStorage.setItem('trade_template', TRADE_TEMPLATE); }catch(e){}
+    if(error){ console.warn('[Template] load skipped (colonne absente ?) — cache local conservé', error.message); }
+    else if(data && typeof data.trade_template==='string'){
+      TRADE_TEMPLATE = data.trade_template;
+      _tplCache(TRADE_TEMPLATE);
+    } else if(cached){
+      // Base vide mais modèle en cache (sauvegarde précédente échouée) → on le renvoie
+      pushTradeTemplate(false);
     }
   }catch(e){ console.warn('[Template] load exception — cache local conservé', e); }
+  const el = document.getElementById('set-trade-template');
+  if(el && document.activeElement!==el) el.value = TRADE_TEMPLATE || '';
 }
 
 async function loadMonthlyNotes(){
