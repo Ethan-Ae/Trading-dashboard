@@ -2175,6 +2175,21 @@ body.no-scroll { overflow: hidden; }
       </div>
     </div>
 
+    <!-- ─── Modèle de texte pour chaque nouveau trade (optionnel) ─── -->
+    <div class="settings-card" style="grid-column:span 2">
+      <div class="settings-card-head">
+        <div>
+          <div class="settings-card-title" data-i18n="set_tpl_title">📝 Modèle de trade</div>
+          <div class="settings-card-sub" data-i18n="set_tpl_sub">Ce texte sera pré-rempli automatiquement dans « Raisons &amp; Confluences » à chaque nouveau trade. Laisse vide pour désactiver.</div>
+        </div>
+      </div>
+      <textarea id="set-trade-template" class="field-textarea" style="min-height:160px;font-family:'JetBrains Mono','SF Mono',Menlo,monospace;font-size:.82rem"
+                data-i18n-ph="set_tpl_ph" placeholder="Ex :&#10;Setup :&#10;Contexte HTF :&#10;Entrée :&#10;Stop / TP :&#10;Ce que j'ai bien fait :&#10;À améliorer :"></textarea>
+      <div style="display:flex;justify-content:flex-end;margin-top:10px">
+        <button class="btn-orange" onclick="saveTradeTemplate()" data-i18n="set_save" style="white-space:nowrap">💾 Enregistrer</button>
+      </div>
+    </div>
+
     <!-- ─── Contact / About ─── -->
     <div class="settings-card" style="grid-column:span 2">
       <div class="settings-card-head">
@@ -2900,6 +2915,9 @@ const STRINGS = {
     set_risk_add:"＋ Ajouter un palier de risque",
     set_account_title:"💰 Mon compte",
     set_account_sub:"Optionnel — renseigne ton capital pour afficher ton P&L en argent en plus du R.",
+    set_tpl_title:"📝 Modèle de trade",
+    set_tpl_sub:"Ce texte sera pré-rempli automatiquement dans « Raisons & Confluences » à chaque nouveau trade. Laisse vide pour désactiver.",
+    set_tpl_ph:"Ex :\nSetup :\nContexte HTF :\nEntrée :\nStop / TP :\nCe que j'ai bien fait :\nÀ améliorer :",
     set_account_capital_label:"Capital du compte",
     set_account_capital_ph:"Ex. 10000",
     set_account_currency_label:"Devise du compte",
@@ -3121,6 +3139,9 @@ const STRINGS = {
     set_risk_add:"＋ Add a risk level",
     set_account_title:"💰 My account",
     set_account_sub:"Optional — set your capital to show your P&L in money alongside R.",
+    set_tpl_title:"📝 Trade template",
+    set_tpl_sub:"This text will be pre-filled automatically in \"Reasons & Confluences\" for every new trade. Leave empty to disable.",
+    set_tpl_ph:"E.g.:\nSetup:\nHTF context:\nEntry:\nStop / TP:\nWhat I did well:\nTo improve:",
     set_account_capital_label:"Account capital",
     set_account_capital_ph:"E.g. 10000",
     set_account_currency_label:"Account currency",
@@ -3572,6 +3593,30 @@ function setMonthlyNote(key,val){
     }catch(e){ console.error('[Notes] exception', e); }
   }, 600);
 }
+// ─── Modèle de texte pré-rempli pour chaque nouveau trade ───
+// Colonne user_preferences.trade_template (text). Chargement/sauvegarde ISOLÉS :
+// si la colonne n'existe pas encore, seul le modèle retombe sur le cache local,
+// sans bloquer ni écraser les autres préférences.
+let TRADE_TEMPLATE = (()=>{ try{ return localStorage.getItem('trade_template')||''; }catch(e){ return ''; } })();
+function saveTradeTemplate(){
+  const el = document.getElementById('set-trade-template');
+  TRADE_TEMPLATE = el ? el.value.replace(/\s+$/,'') : '';
+  try{ localStorage.setItem('trade_template', TRADE_TEMPLATE); }catch(e){}
+  savePrefColumn('trade_template', TRADE_TEMPLATE);
+  if(typeof showToast==='function') showToast(t('set_saved'));
+}
+async function loadTradeTemplate(){
+  if(!currentUser) return;
+  try{
+    const { data, error } = await sb.from('user_preferences').select('trade_template').eq('user_id', currentUser.id).maybeSingle();
+    if(error){ console.warn('[Template] load skipped (colonne absente ?) — cache local conservé', error.message); return; }
+    if(data){
+      TRADE_TEMPLATE = (typeof data.trade_template==='string') ? data.trade_template : '';
+      try{ localStorage.setItem('trade_template', TRADE_TEMPLATE); }catch(e){}
+    }
+  }catch(e){ console.warn('[Template] load exception — cache local conservé', e); }
+}
+
 async function loadMonthlyNotes(){
   if(!currentUser) return;
   try{
@@ -5982,7 +6027,7 @@ function openAddModal(){
   document.getElementById('m-hold').value='';
   document.getElementById('m-result').value='En cours';
   renderRiskModalSelect(); // paliers de risque personnalisés (RISK_OPTIONS)
-  document.getElementById('m-confluences').value='';
+  document.getElementById('m-confluences').value=TRADE_TEMPLATE||''; // modèle défini dans Paramètres
   document.getElementById('m-psy').value='';
   document.getElementById('m-retails').value='';
   // Reset emoji groups
@@ -7054,6 +7099,9 @@ function renderSettings(){
   // Sélecteur 1R = X %
   const rprSel = document.getElementById('set-riskperr-select');
   if(rprSel) rprSel.value = String(RISK_PER_R);
+  // Modèle de trade (ne pas écraser pendant la saisie)
+  const tplEl = document.getElementById('set-trade-template');
+  if(tplEl && document.activeElement!==tplEl) tplEl.value = TRADE_TEMPLATE || '';
 
   clEl.innerHTML = buildList(CHECKLIST,   'editChecklistItem', 'delChecklistItem', L('Aucun élément. Clique sur « + Ajouter un élément » pour commencer.','No items. Click "+ Add an item" to get started.'));
   erEl.innerHTML = buildList(ERRORS,      'editError',         'delError',         L('Aucune erreur. Clique sur « + Ajouter une erreur » pour commencer.','No errors. Click "+ Add an error" to get started.'));
@@ -7858,6 +7906,7 @@ sb.auth.onAuthStateChange((event, session) => {
     // pour que le rendu utilise déjà les valeurs personnalisées
     await loadUserPreferences();
     await loadMonthlyNotes();
+    await loadTradeTemplate();
     await loadTradesFromDb();
     _dataLoadedForUser = session.user.id;
   }, 0);
