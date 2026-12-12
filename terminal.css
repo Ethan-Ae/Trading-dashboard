@@ -1,0 +1,57 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   ESPACES — sélecteur « Marchés | Journal » + pages de l'espace Marchés
+   Reprend les variables de index.html (--bg, --orange, --text…).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Boutons de navigation de l'espace non actif */
+.nav-pill.space-hidden { display: none !important; }
+
+/* ── Sélecteur d'espace ── */
+.space-switch {
+  display: inline-flex; align-items: center; flex-shrink: 0;
+  gap: 2px; padding: 3px;
+  margin-right: 14px;
+  background: var(--bg2);
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+}
+.space-btn {
+  background: none; border: none; cursor: pointer;
+  color: var(--text2);
+  font-size: .76rem; font-weight: 600; letter-spacing: .01em;
+  padding: 5px 11px; border-radius: 7px;
+  white-space: nowrap;
+  transition: background .15s, color .15s;
+}
+.space-btn:hover { color: var(--text); }
+.space-btn.active { background: rgba(255,159,10,.14); color: var(--orange); }
+.space-btn:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+
+/* ── Pages Marchés (vides pour l'instant) ── */
+.mk-head { margin-bottom: 18px; }
+.mk-title { font-size: 1.35rem; font-weight: 700; color: var(--text); letter-spacing: -.01em; }
+.mk-soon {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 260px;
+  background: var(--bg1);
+  border: 1px dashed var(--sep);
+  border-radius: var(--r);
+}
+.mk-soon-badge {
+  font-size: .78rem; font-weight: 600; color: var(--orange);
+  background: rgba(255,159,10,.10);
+  border: 1px solid rgba(255,159,10,.25);
+  padding: 6px 14px; border-radius: 999px;
+}
+
+/* ── Mobile ── */
+@media (max-width: 820px) {
+  .space-switch { margin-right: 8px; }
+  .space-btn { padding: 6px 10px; font-size: .78rem; }
+}
+@media (max-width: 560px) {
+  .topbar-logo { margin-right: 10px; }
+  .space-btn { padding: 6px 8px; }
+  .mk-soon { min-height: 180px; }
+  .mk-title { font-size: 1.15rem; }
+}

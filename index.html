@@ -33,6 +33,7 @@
 </script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<link rel="stylesheet" href="/terminal.css">
 <style>
 /* ── RESET & BASE ── */
 *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
@@ -7086,6 +7087,7 @@ function showPage(name,btn){
   document.getElementById('page-'+name).classList.add('active');
   if(btn) btn.classList.add('active');
   currentPage=name;
+  if(typeof termSyncSpace==='function') termSyncSpace(name); // espaces Marchés/Journal (terminal.js)
   refreshCurrentPage();
 }
 function refreshCurrentPage(){
@@ -8964,6 +8966,7 @@ document.addEventListener('keydown', e => {
 renderOverview();
 syncEqModeButtons();
 </script>
+<script src="/terminal.js"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>
