@@ -1,5 +1,5 @@
 -- ═════════════════════════════════════════════════════════════════════════════
---  Migration 004 — Banques centrales automatiques (PROPOSITION, à valider)
+--  Migration 004 — Banques centrales automatiques (calendrier + Polymarket)
 -- ═════════════════════════════════════════════════════════════════════════════
 --  À coller dans Supabase → SQL Editor → Run (APRÈS 002 et 003).
 --
@@ -14,6 +14,9 @@
 --    (SELECT coalesce(sum(pg_column_size(screenshots)),0) FROM public.trades) AS screenshots_octets,
 --    (SELECT count(*) FROM public.subscriptions) AS subscriptions_total,
 --    (SELECT count(*) FROM public.central_banks) AS central_banks_total;
+--
+--  (trades_total, screenshots_octets et subscriptions_total doivent être
+--   IDENTIQUES avant et après ; central_banks_total aussi : 8.)
 -- ═════════════════════════════════════════════════════════════════════════════
 
 BEGIN;
@@ -66,6 +69,18 @@ CREATE TABLE IF NOT EXISTS public.cb_meeting_probs_history (
 CREATE INDEX IF NOT EXISTS cb_probs_hist_observed_idx
   ON public.cb_meeting_probs_history (observed_at DESC);
 
+-- ─── 3 bis. Réglages de l'application (lus/écrits côté serveur uniquement) ──
+--  polymarket_public = false : probabilités Polymarket visibles par le compte
+--  admin seulement. Passer à true (bouton dans « Modifier ») les ouvre aux
+--  clients, une fois l'accord écrit de Polymarket obtenu.
+CREATE TABLE IF NOT EXISTS public.app_settings (
+  key         text PRIMARY KEY,
+  value       jsonb NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO public.app_settings (key, value) VALUES ('polymarket_public', 'false'::jsonb)
+ON CONFLICT (key) DO NOTHING;
+
 -- ─── 4. Colonnes ajoutées à central_banks (table du terminal, pas de données
 --        clients). Nullables ou défaut constant → aucune réécriture de lignes.
 ALTER TABLE public.central_banks ADD COLUMN IF NOT EXISTS manual_override boolean NOT NULL DEFAULT false; -- true = le cron ne touche pas cette banque
@@ -73,19 +88,25 @@ ALTER TABLE public.central_banks ADD COLUMN IF NOT EXISTS rate_source     text; 
 ALTER TABLE public.central_banks ADD COLUMN IF NOT EXISTS rate_as_of      date;   -- date de la dernière observation du taux
 ALTER TABLE public.central_banks ADD COLUMN IF NOT EXISTS rate_upper      numeric; -- Fed : borne haute de la fourchette (rate = milieu)
 
--- ─── 5. Sécurité : RLS sur les nouvelles tables (lecture : connectés ;
---        écriture : service role uniquement) ─────────────────────────────────
+-- ─── 5. Sécurité ─────────────────────────────────────────────────────────────
+--  RLS activé sur les 4 nouvelles tables. Écriture : service role uniquement.
+--  Lecture directe par les utilisateurs connectés : SEULEMENT cb_meetings
+--  (dates officielles). Les probabilités Polymarket et les réglages n'ont
+--  AUCUNE policy : ils ne passent que par l'API /api/cb-probs, qui vérifie
+--  côté serveur le compte admin ou le réglage polymarket_public.
 ALTER TABLE public.cb_meetings              ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cb_meeting_probs         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cb_meeting_probs_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_settings             ENABLE ROW LEVEL SECURITY;
 
-GRANT SELECT ON public.cb_meetings, public.cb_meeting_probs, public.cb_meeting_probs_history TO authenticated;
-GRANT ALL    ON public.cb_meetings, public.cb_meeting_probs, public.cb_meeting_probs_history TO service_role;
+GRANT SELECT ON public.cb_meetings TO authenticated;
+GRANT ALL    ON public.cb_meetings, public.cb_meeting_probs, public.cb_meeting_probs_history,
+                public.app_settings TO service_role;
 
 DO $$
 DECLARE tbl text;
 BEGIN
-  FOREACH tbl IN ARRAY ARRAY['cb_meetings', 'cb_meeting_probs', 'cb_meeting_probs_history']
+  FOREACH tbl IN ARRAY ARRAY['cb_meetings']
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_policies
                    WHERE schemaname = 'public' AND tablename = tbl
@@ -97,7 +118,8 @@ BEGIN
 END
 $$;
 
--- ─── 6. Dates officielles (relevées le 12/12/2026 sur les sites des banques) ─
+-- ─── 6. Dates officielles (relevées le 12/12/2026 sur les sites des banques ;
+--        RBNZ : date confirmée par toi) ─────────────────────────────────────────
 INSERT INTO public.cb_meetings (currency, meeting_date, meeting_start, tentative, source_url) VALUES
   -- Fed (FOMC) — dates « tentative until confirmed at the meeting immediately preceding it »
   ('USD', '2027-01-27', '2027-01-26', true, 'https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm'),
@@ -160,9 +182,10 @@ INSERT INTO public.cb_meetings (currency, meeting_date, meeting_start, tentative
   ('AUD', '2027-08-10', '2027-08-09', false, 'https://www.rba.gov.au/schedules-events/board-meeting-schedules.html'),
   ('AUD', '2027-09-28', '2027-09-27', false, 'https://www.rba.gov.au/schedules-events/board-meeting-schedules.html'),
   ('AUD', '2027-11-02', '2027-11-01', false, 'https://www.rba.gov.au/schedules-events/board-meeting-schedules.html'),
-  ('AUD', '2027-12-14', '2027-12-13', false, 'https://www.rba.gov.au/schedules-events/board-meeting-schedules.html')
-  -- RBNZ : ⚠️ dates NON vérifiées (site officiel protégé par Cloudflare, illisible
-  --        depuis mon environnement). À compléter depuis rbnz.govt.nz avant exécution.
+  ('AUD', '2027-12-14', '2027-12-13', false, 'https://www.rba.gov.au/schedules-events/board-meeting-schedules.html'),
+  -- RBNZ : seule la décision du 10 février 2027 est confirmée pour l'instant.
+  --        Les suivantes s'ajouteront plus tard (même format, ON CONFLICT DO NOTHING).
+  ('NZD', '2027-02-10', NULL, false, 'https://www.rbnz.govt.nz/')
 ON CONFLICT (currency, meeting_date) DO NOTHING;
 
 COMMIT;

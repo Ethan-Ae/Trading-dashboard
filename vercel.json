@@ -1,0 +1,6 @@
+{
+  "crons": [
+    { "path": "/api/cron/cb-polymarket", "schedule": "7 * * * *" },
+    { "path": "/api/cron/cb-rates", "schedule": "40 6 * * *" }
+  ]
+}
