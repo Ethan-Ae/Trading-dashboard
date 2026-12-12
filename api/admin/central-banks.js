@@ -5,7 +5,7 @@
 //       → { admin: true|false }  — sert à afficher le bouton « Modifier »
 //  POST (Authorization: Bearer <access_token>)
 //       Body : { currency, rate, last_change_bps, last_change_date,
-//                next_meeting, bias }
+//                next_meeting, bias, manual_override }
 //       → { ok: true, row }
 //
 //  Sécurité :
@@ -17,16 +17,7 @@
 //      devises connues, avec validation de chaque champ.
 // ════════════════════════════════════════════════════════════════
 
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseAdmin = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY,
-  { auth: { persistSession: false, autoRefreshToken: false } }
-);
-
-// Compte autorisé (vérifié uniquement ici, côté serveur)
-const ADMIN_EMAIL = 'ethan.aeby08@outlook.com';
+import { supabaseAdmin, getUserFromReq } from '../_lib/server.js';
 
 // Devises autorisées → nom de la banque enregistré
 const BANKS = {
@@ -34,23 +25,7 @@ const BANKS = {
   CHF: 'BNS', CAD: 'BoC', AUD: 'RBA', NZD: 'RBNZ',
 };
 const BIASES = ['hausse', 'pause', 'baisse'];
-const COLS = 'currency, bank, rate, last_change_date, last_change_bps, next_meeting, bias, updated_at';
-
-function bearer(req) {
-  const h = req.headers.authorization || req.headers.Authorization || '';
-  const m = /^Bearer\s+(.+)$/i.exec(h);
-  return m ? m[1].trim() : null;
-}
-
-async function getAdminUser(req) {
-  const token = bearer(req);
-  if (!token) return { status: 401, error: 'Token manquant' };
-  const { data, error } = await supabaseAdmin.auth.getUser(token);
-  const user = data?.user;
-  if (error || !user) return { status: 401, error: 'Token invalide' };
-  const isAdmin = (user.email || '').trim().toLowerCase() === ADMIN_EMAIL;
-  return { user, isAdmin };
-}
+const COLS = 'currency, bank, rate, rate_upper, rate_as_of, rate_source, last_change_date, last_change_bps, next_meeting, bias, manual_override, updated_at';
 
 // Validation : renvoie { value } ou { error }
 function numOrNull(v, { min, max, integer }) {
@@ -77,7 +52,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const auth = await getAdminUser(req);
+    const auth = await getUserFromReq(req);
     if (auth.error) return res.status(auth.status).json({ error: auth.error });
 
     // GET : indique seulement si le compte connecté est admin
@@ -102,10 +77,18 @@ export default async function handler(req, res) {
       if (r.error) return res.status(400).json({ error: `${k} : ${r.error}` });
     }
 
+    // manual_override : true = les collectes automatiques ne touchent plus cette banque
+    const mo = body.manual_override;
+    if (mo !== undefined && typeof mo !== 'boolean') return res.status(400).json({ error: 'manual_override : booléen attendu' });
+
     const row = {
       currency,
       bank: BANKS[currency],
       rate: rate.value,
+      rate_upper: null,                                   // saisie manuelle : taux unique
+      rate_as_of: new Date().toISOString().slice(0, 10),
+      rate_source: 'manual',
+      manual_override: mo === true,
       last_change_bps: bps.value,
       last_change_date: lcd.value,
       next_meeting: next.value,
