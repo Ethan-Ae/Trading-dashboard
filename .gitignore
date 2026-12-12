@@ -14,3 +14,5 @@ notion-export/
 backups/
 *.sql
 *.dump
+# Exception : les migrations (structure uniquement, aucune donnée) sont versionnées
+!migrations/*.sql
