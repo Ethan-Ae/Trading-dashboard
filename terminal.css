@@ -5,6 +5,8 @@
 
 /* Boutons de navigation de l'espace non actif */
 .nav-pill.space-hidden { display: none !important; }
+/* Libellés Marchés sur une seule ligne (la barre défile horizontalement) */
+.nav-pill[data-space="markets"] { white-space: nowrap; flex-shrink: 0; }
 
 /* ── Sélecteur d'espace ── */
 .space-switch {
@@ -62,3 +64,63 @@ body[data-space="markets"] .topbar-right > .year-select,
 body[data-space="markets"] .topbar-right > .year-add,
 body[data-space="markets"] .topbar-right > .icon-btn,
 body[data-space="markets"] .topbar-right > .btn-add { display: none !important; }
+
+/* ═══ Marchés › Banques centrales ═══ */
+.mk-head-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mk-sub { font-size: .74rem; color: var(--text3); margin-top: 4px; }
+.cb-edit-btn { flex-shrink: 0; }
+.cb-state {
+  padding: 40px 16px; text-align: center; color: var(--text2); font-size: .85rem;
+  background: var(--bg1); border: 1px solid var(--sep); border-radius: var(--r);
+}
+.cb-table-wrap {
+  background: var(--bg1); border: 1px solid var(--sep); border-radius: var(--r);
+  overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.cb-table { width: 100%; border-collapse: collapse; font-size: .84rem; white-space: nowrap; }
+.cb-table th {
+  text-align: left; font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--text3); padding: 12px 14px; border-bottom: 1px solid var(--sep);
+}
+.cb-table td { padding: 13px 14px; border-bottom: 1px solid var(--sep); color: var(--text); vertical-align: middle; }
+.cb-table tbody tr:last-child td { border-bottom: none; }
+.cb-table tbody tr:hover td { background: rgba(255,255,255,.02); }
+.cb-table .num { text-align: right; }
+.cb-table .mono, .cb-form input { font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace; }
+.cb-flag { font-size: 1.05rem; margin-right: 8px; vertical-align: -2px; }
+.cb-cur { font-weight: 700; font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace; }
+.cb-bank { color: var(--text2); font-weight: 500; }
+.cb-rate { font-weight: 700; font-size: .92rem; }
+.cb-muted { color: var(--text3); }
+.cb-bps.up   { color: var(--green); }
+.cb-bps.down { color: var(--red); }
+.cb-bps.flat { color: var(--text3); }
+.cb-count {
+  display: inline-block; margin-left: 8px; font-size: .7rem; font-weight: 600;
+  color: var(--text2); background: var(--bg3); padding: 2px 8px; border-radius: 999px;
+}
+.cb-count.soon { color: var(--orange); background: rgba(255,159,10,.12); }
+.cb-count.past { color: var(--text3); background: transparent; border: 1px dashed var(--bg4); }
+.cb-bias { display: inline-block; font-size: .72rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+.cb-bias.up   { color: var(--green); background: rgba(48,209,88,.12); }
+.cb-bias.down { color: var(--red);   background: rgba(255,69,58,.12); }
+.cb-bias.flat { color: var(--text2); background: var(--bg3); }
+
+/* Formulaire d'édition (admin) */
+.cb-modal { width: 720px; }
+.cb-form { padding: 14px 0; border-bottom: 1px solid var(--sep); }
+.cb-form:first-child { padding-top: 0; }
+.cb-form-head { font-size: .86rem; margin-bottom: 10px; color: var(--text2); }
+.cb-form-head b { color: var(--text); }
+.cb-form-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.cb-form-grid input, .cb-form-grid select { width: 100%; min-width: 0; color-scheme: dark; }
+.cb-form-save .btn-orange { width: 100%; padding: 9px 12px; }
+.cb-form-msg { font-size: .74rem; margin-top: 6px; min-height: 1em; color: var(--text3); }
+.cb-form-msg.ok  { color: var(--green); }
+.cb-form-msg.err { color: var(--red); }
+
+@media (max-width: 640px) {
+  .cb-table { font-size: .8rem; }
+  .cb-table th, .cb-table td { padding: 10px 10px; }
+  .cb-form-grid { grid-template-columns: 1fr 1fr; }
+}
