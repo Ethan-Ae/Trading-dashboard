@@ -55,3 +55,10 @@
   .mk-soon { min-height: 180px; }
   .mk-title { font-size: 1.15rem; }
 }
+
+/* Espace Marchés : masque les outils propres au Journal dans la barre du haut
+   (année, import/export, Nouveau Trade). Compte et déconnexion restent visibles. */
+body[data-space="markets"] .topbar-right > .year-select,
+body[data-space="markets"] .topbar-right > .year-add,
+body[data-space="markets"] .topbar-right > .icon-btn,
+body[data-space="markets"] .topbar-right > .btn-add { display: none !important; }
