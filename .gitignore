@@ -9,3 +9,8 @@ notion-export/
 
 # Settings Claude locaux (par machine)
 .claude/settings.local*.json
+
+# Sauvegardes de la base Supabase (données clients) — NE JAMAIS VERSIONNER
+backups/
+*.sql
+*.dump
