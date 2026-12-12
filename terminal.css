@@ -180,3 +180,11 @@ body[data-space="markets"] .topbar-right > .btn-add { display: none !important; 
   .cb-chart-box { height: 200px; }
   .cb-detail { padding: 14px 12px; }
 }
+
+/* Lien « Source » du taux + état des sources (Modifier) */
+.cb-src { margin-left: 6px; font-size: .64rem; font-weight: 500; color: var(--text3); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.cb-src:hover { color: var(--text); }
+.cb-status { font-size: .7rem; margin: 2px 0 8px; line-height: 1.5; }
+.cb-status .cb-ok { color: var(--green); }
+.cb-status .cb-err { color: var(--red); }
+.cb-status .cb-warn { color: #ff9f0a; }

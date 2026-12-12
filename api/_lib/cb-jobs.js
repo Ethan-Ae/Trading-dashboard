@@ -1,10 +1,12 @@
 // ════════════════════════════════════════════════════════════════
 //  Collectes automatiques « Banques centrales »
-//   - runRates()      : taux directeurs BIS (1×/jour)
+//   - runRates()      : taux directeurs BIS + sources officielles (1×/heure)
 //   - runPolymarket() : probabilités Polymarket par réunion (1×/heure)
 //  N'écrivent QUE dans : central_banks, cb_meeting_probs,
-//  cb_meeting_probs_history. Aucune suppression.
+//  cb_meeting_probs_history, app_settings (état des sources). Aucune suppression.
 // ════════════════════════════════════════════════════════════════
+
+import { OFFICIAL, fetchOfficial } from './cb-official.js';
 
 export const BANKS = {
   USD: { bank: 'Fed',  bis: 'US', pmQuery: 'Fed Decision',                         pmTitle: /^Fed decision in /i },
@@ -66,149 +68,132 @@ export function summarizeRates(obs) {
   return { asOf, rate, lastChangeDate, lastChangeBps };
 }
 
-// ── Décisions Polymarket RÉSOLUES (rattrapage du retard de publication BIS) ──
-// Une décision est retenue si l'événement est clos et qu'exactement UNE issue
-// a été résolue « Oui » (prix [1,0]). Date de décision = min(date de fin, date
-// de clôture) en UTC. En cas de résolutions contradictoires pour une même
-// date, la décision est ignorée.
-const BUCKET_BPS = { p_cut50: -50, p_cut25: -25, p_hold: 0, p_hike25: 25, p_hike50: 50 };
-
-export function resolvedDecision(ev) {
-  if (!ev || ev.closed !== true) return null;
-  let winner = null, yesCount = 0;
-  for (const m of ev.markets || []) {
-    const k = outcomeBucket(m.groupItemTitle || m.question);
-    if (!k) continue;
-    let prices = m.outcomePrices;
-    try { if (typeof prices === 'string') prices = JSON.parse(prices); } catch { prices = null; }
-    if (!Array.isArray(prices) || m.closed === false) return null;   // issue pas encore tranchée
-    const yes = parseFloat(prices[0]);
-    if (yes === 1) { winner = k; yesCount++; }
-    else if (yes !== 0) return null;                                 // prix non définitif
-  }
-  if (yesCount !== 1) return null;
-  const days = [ev.endDate, ev.closedTime].map(d => String(d || '').slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
-  if (!days.length) return null;
-  const date = days.sort()[0];
-  // « 50+ bps » : on ne peut pas connaître l'ampleur exacte au-delà de 50 → ignoré
-  if (winner === 'p_cut50' || winner === 'p_hike50') {
-    const lbl = (ev.markets || []).map(m => m.groupItemTitle || '').join(' ');
-    if (/50\s*\+/.test(lbl)) return { date, bps: BUCKET_BPS[winner], slug: ev.slug, approx: true };
-  }
-  return { date, bps: BUCKET_BPS[winner], slug: ev.slug, approx: false };
-}
-
-async function searchClosedEvents(fetchImpl, q) {
-  const all = [];
-  for (let page = 1; page <= 4; page++) {
-    const u = `${GAMMA_URL}/public-search?` + new URLSearchParams({ q, limit_per_type: '50', events_status: 'closed', page: String(page) });
-    const j = JSON.parse(await fetchText(fetchImpl, u));
-    if (Array.isArray(j.events)) all.push(...j.events);
-    if (!j.pagination || !j.pagination.hasMore) break;
-  }
-  return all;
-}
-
-// Décisions résolues des `days` derniers jours, triées par date (une par date)
-export async function recentResolvedDecisions(fetchImpl, b, now, days = 30) {
-  const from = isoDay(now.getTime() - days * DAY), to = isoDay(now);
-  const byDate = new Map();
-  for (const ev of await searchClosedEvents(fetchImpl, b.pmQuery)) {
-    if (!b.pmTitle.test(ev.title || '')) continue;
-    const d = resolvedDecision(ev);
-    if (!d || d.date < from || d.date > to) continue;
-    const prev = byDate.get(d.date);
-    if (prev === undefined) byDate.set(d.date, d);
-    else if (prev && prev.bps !== d.bps) byDate.set(d.date, null);       // contradiction → ignorée
-  }
-  return [...byDate.values()].filter(Boolean).sort((a, b) => (a.date < b.date ? -1 : 1));
-}
-
-// La BIS « couvre » une décision si elle montre un changement à partir de cette
-// date, ou si elle publie 10 jours ou plus après sans changement (la BIS fait foi).
+// ── Fusion BIS + source officielle ─────────────────────────────────────────
+// La BIS publie avec ~1 semaine de retard. Une décision officielle plus récente
+// (communiqué / API de la banque centrale) est appliquée tant que la BIS ne l'a
+// pas publiée ; dès que la BIS montre le changement, elle reprend la main.
+// Si la BIS publie 10 jours après la décision SANS ce changement, la BIS fait foi.
 export const BIS_TRUST_DAYS = 10;
-export function applyResolved(s, decisions) {
-  let rate = s.rate, lastDate = s.lastChangeDate, lastBps = s.lastChangeBps, used = null;
-  for (const d of decisions) {
-    const covered = (s.lastChangeDate && s.lastChangeDate >= d.date) || dayDiff(s.asOf, d.date) >= BIS_TRUST_DAYS;
-    // Pause : le taux ne change pas, la BIS reste la source
-    if (covered || d.approx || d.bps === 0) continue;
-    rate = Math.round((rate + d.bps / 100) * 1000) / 1000;
-    lastDate = d.date; lastBps = d.bps;
-    used = d;
-  }
-  return used ? { rate, lastChangeDate: lastDate, lastChangeBps: lastBps, asOf: used.date, source: 'polymarket_resolved', slug: used.slug }
-              : { rate: s.rate, lastChangeDate: s.lastChangeDate, lastChangeBps: s.lastChangeBps, asOf: s.asOf, source: 'bis' };
-}
-
-// Correction « Polymarket (résolu) » : app_settings[OVERLAY_KEY] = { USD: {...}, ... }
-// (aucune policy RLS sur app_settings → jamais lisible directement par un client)
-export const OVERLAY_KEY = 'cb_rate_overlay';
+export const MAX_MOVE_BPS = 100;
+const bisPage = (code) => `https://data.bis.org/topics/CBPOL/BIS%2CWS_CBPOL%2C1.0/D.${code}`;
 // Fed : la BIS publie le MILIEU de la fourchette cible (largeur 25 pb)
 const upperFor = (cur, rate) => (cur === 'USD' ? Math.round((rate + 0.125) * 1000) / 1000 : null);
+const same = (a, b) => Math.abs(Number(a) - Number(b)) < 1e-9;
+const bisCovers = (bis, date) =>
+  (bis.lastChangeDate && bis.lastChangeDate >= date) || dayDiff(bis.asOf, date) >= BIS_TRUST_DAYS;
+
+// → { row: champs à écrire, status: 'bis'|'official'|'kept'|'rejected'|'conflict', note }
+export function mergeOfficial(cur, code, bis, off, prev) {
+  const base = {
+    rate: bis.rate, rate_upper: upperFor(cur, bis.rate), rate_as_of: bis.asOf, rate_source: 'bis',
+    rate_source_url: bisPage(code),
+    last_change_date: bis.lastChangeDate, last_change_bps: bis.lastChangeBps,
+  };
+  if (!off) {
+    // Source officielle indisponible : on garde la dernière valeur officielle valide
+    // tant que la BIS ne l'a pas rattrapée.
+    if (prev && prev.rate_source && prev.rate_source !== 'bis' && prev.rate_source !== 'manual'
+        && prev.last_change_date && !bisCovers(bis, prev.last_change_date) && !same(prev.rate, bis.rate)) {
+      return { status: 'kept', row: {
+        rate: Number(prev.rate), rate_upper: prev.rate_upper === null ? null : Number(prev.rate_upper),
+        rate_as_of: prev.rate_as_of, rate_source: prev.rate_source, rate_source_url: prev.rate_source_url || base.rate_source_url,
+        last_change_date: prev.last_change_date, last_change_bps: prev.last_change_bps,
+      } };
+    }
+    return { status: 'bis', row: base };
+  }
+  if (same(off.rate, bis.rate)) {
+    // Même niveau : la BIS reste la source ; le lien pointe vers le communiqué qui le confirme
+    const confirms = !bis.lastChangeDate || off.date >= bis.lastChangeDate;
+    return { status: 'bis', row: { ...base, rate_source_url: confirms ? off.url : base.rate_source_url } };
+  }
+  if (bisCovers(bis, off.date)) {
+    // La BIS est plus récente (ou a publié 10 jours après sans ce changement)
+    const conflict = !(bis.lastChangeDate && bis.lastChangeDate >= off.date);
+    return { status: conflict ? 'conflict' : 'bis', row: base,
+      note: conflict ? `source officielle ${off.rate} % (${off.date}) ≠ BIS ${bis.rate} % : la BIS fait foi` : undefined };
+  }
+  const bps = Math.round((off.rate - bis.rate) * 100);
+  if (bps % 5 !== 0 || Math.abs(bps) > MAX_MOVE_BPS) {
+    const r = mergeOfficial(cur, code, bis, null, prev);
+    return { status: 'rejected', row: r.row,
+      note: `valeur officielle rejetée : ${off.rate} % (variation ${bps} pb vs BIS ${bis.rate} %)` };
+  }
+  return { status: 'official', row: {
+    rate: off.rate, rate_upper: cur === 'USD' ? (off.rate_upper ?? upperFor(cur, off.rate)) : null,
+    rate_as_of: off.date, rate_source: off.source, rate_source_url: off.url,
+    last_change_date: off.date, last_change_bps: bps,
+  } };
+}
+
+// État des sources (affiché dans « Modifier ») : app_settings[SOURCES_KEY]
+export const SOURCES_KEY = 'cb_sources_status';
 
 export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {}) {
   const today = isoDay(now);
   const start = isoDay(now.getTime() - 8 * 365 * DAY);
 
-  const [{ data: cbRows, error: e1 }, { data: meetings, error: e2 }, { data: ovRow, error: e3 }] = await Promise.all([
-    sb.from('central_banks').select('currency, manual_override'),
-    sb.from('cb_meetings').select('currency, meeting_date').gte('meeting_date', today).order('meeting_date'),
-    sb.from('app_settings').select('value').eq('key', OVERLAY_KEY).maybeSingle(),
-  ]);
-  if (e1) throw new Error('lecture central_banks : ' + e1.message);
+  let hasUrlCol = true;
+  let cbq = await sb.from('central_banks').select('currency, manual_override, rate, rate_upper, rate_as_of, rate_source, rate_source_url, last_change_date, last_change_bps');
+  if (cbq.error && /rate_source_url/.test(cbq.error.message || '')) {          // migration 005 pas encore passée
+    hasUrlCol = false;
+    cbq = await sb.from('central_banks').select('currency, manual_override, rate, rate_upper, rate_as_of, rate_source, last_change_date, last_change_bps');
+  }
+  if (cbq.error) throw new Error('lecture central_banks : ' + cbq.error.message);
+  const { data: meetings, error: e2 } = await sb.from('cb_meetings')
+    .select('currency, meeting_date').gte('meeting_date', today).order('meeting_date');
   if (e2) throw new Error('lecture cb_meetings : ' + e2.message);
-  if (e3) throw new Error('lecture app_settings : ' + e3.message);
-  const prevOverlay = (ovRow && ovRow.value && typeof ovRow.value === 'object') ? ovRow.value : {};
-  const overlay = {};
 
-  const locked = new Set((cbRows || []).filter(r => r.manual_override).map(r => r.currency));
+  const prevRows = {}; for (const r of cbq.data || []) prevRows[r.currency] = r;
+  const locked = new Set((cbq.data || []).filter(r => r.manual_override).map(r => r.currency));
   const nextMeeting = {};
   for (const m of meetings || []) if (!nextMeeting[m.currency]) nextMeeting[m.currency] = m.meeting_date;
 
-  const rows = [], errors = [], skipped = [], corrected = [];
+  const rows = [], errors = [], skipped = [], official = [], status = {};
+  const checkedAt = new Date().toISOString();
   await Promise.all(Object.entries(BANKS).map(async ([cur, b]) => {
-    if (locked.has(cur)) { skipped.push(cur); return; }           // verrou : pas de correction non plus
+    if (locked.has(cur)) { skipped.push(cur); status[cur] = { state: 'manual', checked_at: checkedAt }; return; }
+    const st = status[cur] = { state: 'ok', checked_at: checkedAt, official: OFFICIAL[cur] ? 'ok' : 'none' };
+    // 1) BIS
+    let bis;
     try {
       const csv = await fetchText(fetchImpl, `${BIS_URL}/D.${b.bis}?startPeriod=${start}&detail=dataonly&format=csv`);
-      const bis = summarizeRates(parseBisCsv(csv));
+      bis = summarizeRates(parseBisCsv(csv));
       if (!bis) throw new Error('aucune observation');
-      // Décisions Polymarket résolues plus récentes que la BIS (erreur non bloquante)
-      let decisions = [];
-      try { decisions = await recentResolvedDecisions(fetchImpl, b, now); }
-      catch (e) { errors.push(`${cur}: Polymarket résolu indisponible (${e.message})`); }
-      // central_banks = BIS uniquement (vue client)
-      const row = {
-        currency: cur, bank: b.bank,
-        rate: bis.rate, rate_upper: upperFor(cur, bis.rate), rate_as_of: bis.asOf, rate_source: 'bis',
-        next_meeting: nextMeeting[cur] || null,
-        updated_at: new Date().toISOString(),
-      };
-      if (bis.lastChangeDate) { row.last_change_date = bis.lastChangeDate; row.last_change_bps = bis.lastChangeBps; }
-      rows.push(row);
-      // Correction Polymarket (résolu) : stockée à part, servie seulement par /api/cb-probs
-      const s = applyResolved(bis, decisions);
-      if (s.source !== 'bis') {
-        corrected.push(`${cur} ${s.lastChangeBps > 0 ? '+' : ''}${s.lastChangeBps} pb (${s.asOf})`);
-        overlay[cur] = {
-          rate: s.rate, rate_upper: upperFor(cur, s.rate), rate_as_of: s.asOf, rate_source: s.source,
-          last_change_date: s.lastChangeDate, last_change_bps: s.lastChangeBps, event_slug: s.slug,
-        };
-      }
     } catch (e) {
-      errors.push(`${cur}: ${e.message}`);
-      if (prevOverlay[cur]) overlay[cur] = prevOverlay[cur];        // BIS indisponible : on garde l'ancienne correction
+      // BIS indisponible : la ligne n'est pas modifiée (dernière valeur valide conservée)
+      errors.push(`${cur} BIS : ${e.message}`); st.state = 'error'; st.bis_error = e.message; return;
     }
+    // 2) Source officielle (erreur non bloquante)
+    let off = null;
+    if (OFFICIAL[cur]) {
+      try { off = await fetchOfficial(cur, fetchImpl); st.official_date = off.date; st.official_rate = off.rate; st.official_url = off.url; }
+      catch (e) { errors.push(`${cur} ${b.bank} (officiel) : ${e.message}`); st.state = 'error'; st.official = 'error'; st.official_error = e.message; }
+    }
+    // 3) Fusion + garde-fous
+    const m = mergeOfficial(cur, b.bis, bis, off, prevRows[cur]);
+    st.applied = m.status; st.rate = m.row.rate; st.source = m.row.rate_source;
+    if (m.note) { errors.push(`${cur} : ${m.note}`); st.note = m.note; if (st.state === 'ok') st.state = 'warning'; }
+    if (m.status === 'official') official.push(`${cur} ${m.row.last_change_bps > 0 ? '+' : ''}${m.row.last_change_bps} pb (${m.row.rate_source}, ${m.row.last_change_date})`);
+    const row = { currency: cur, bank: b.bank, ...m.row, next_meeting: nextMeeting[cur] || null, updated_at: new Date().toISOString() };
+    if (row.last_change_date == null) { delete row.last_change_date; delete row.last_change_bps; }
+    rows.push(row);
   }));
 
   if (rows.length) {
-    const { error } = await sb.from('central_banks').upsert(rows, { onConflict: 'currency' });
+    let out = hasUrlCol ? rows : rows.map(({ rate_source_url, ...r }) => r);
+    let { error } = await sb.from('central_banks').upsert(out, { onConflict: 'currency' });
+    if (error && hasUrlCol && /rate_source_url/.test(error.message || '')) {
+      hasUrlCol = false;
+      ({ error } = await sb.from('central_banks').upsert(rows.map(({ rate_source_url, ...r }) => r), { onConflict: 'currency' }));
+    }
     if (error) throw new Error('écriture central_banks : ' + error.message);
   }
-  const { error: eo } = await sb.from('app_settings')
-    .upsert({ key: OVERLAY_KEY, value: overlay, updated_at: new Date().toISOString() }, { onConflict: 'key' });
-  if (eo) throw new Error('écriture app_settings : ' + eo.message);
-  return { updated: rows.map(r => r.currency).sort(), corrected: corrected.sort(), skipped, errors };
+  if (!hasUrlCol) errors.push('colonne rate_source_url absente : exécuter la migration 005');
+  const { error: es } = await sb.from('app_settings')
+    .upsert({ key: SOURCES_KEY, value: status, updated_at: checkedAt }, { onConflict: 'key' });
+  if (es) errors.push('écriture état des sources : ' + es.message);
+  return { updated: rows.map(r => r.currency).sort(), official: official.sort(), skipped, errors };
 }
 
 // ── Polymarket ──────────────────────────────────────────────────────────────

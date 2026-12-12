@@ -191,6 +191,7 @@
 
   var API_ADMIN = '/api/admin/central-banks';
   var API_PROBS = '/api/cb-probs';
+  var COLS_URL  = 'currency, bank, rate, rate_upper, rate_as_of, rate_source, rate_source_url, last_change_date, last_change_bps, next_meeting, bias, manual_override, updated_at';
   var COLS_FULL = 'currency, bank, rate, rate_upper, rate_as_of, rate_source, last_change_date, last_change_bps, next_meeting, bias, manual_override, updated_at';
   var COLS_BASE = 'currency, bank, rate, last_change_date, last_change_bps, next_meeting, bias, updated_at';
   var LOW_LIQ = 50000;   // en dessous : badge « liquidité faible »
@@ -209,16 +210,7 @@
 
   var rows = null, meetings = [], loadError = null, loading = false;
   var probsAllowed = false, isPublic = false, probs = {};    // probs['USD|2027-01-27']
-  var overlay = {};   // taux corrigés « Polymarket (résolu) » — servis seulement si autorisé
-  // Ligne affichée : taux BIS, remplacé par la correction Polymarket si autorisé
-  function shown(r){
-    var o = probsAllowed && r && overlay[r.currency];
-    if(!o) return r;
-    var x = {}; for(var k in r) x[k] = r[k];
-    ['rate', 'rate_upper', 'rate_as_of', 'rate_source', 'last_change_date', 'last_change_bps'].forEach(function(k){ if(o[k] !== undefined) x[k] = o[k]; });
-    return x;
-  }
-  var isAdmin = false, adminCheckedFor = null;
+  var isAdmin = false, adminCheckedFor = null, sources = {};   // sources : état des collectes (admin)
   var selected = null, history = {}, charts = [];
 
   // ── Utilitaires ────────────────────────────────────────────────────────────
@@ -281,11 +273,27 @@
       : lbl('Calculé à partir des probabilités du marché', 'Computed from market probabilities');
     return '<span class="cb-bias ' + m[0] + '"' + (auto ? ' title="' + esc(tip) + '"' : '') + '>' + lbl(m[1], m[2]) + '</span>';
   }
-  function sourceLabel(src){
-    if(src === 'polymarket_resolved') return lbl('Polymarket (résolu)', 'Polymarket (resolved)');
-    if(src === 'bis') return 'BIS';
-    if(src === 'manual') return lbl('Saisie manuelle', 'Manual entry');
-    return src || '';
+  var SOURCE_LABELS = {
+    bis:    ['BIS (Banque des règlements internationaux)', 'BIS (Bank for International Settlements)'],
+    fed:    ['communiqué officiel de la Fed', 'official Fed statement'],
+    boe:    ['communiqué officiel de la BoE', 'official BoE release'],
+    snb:    ['communiqué officiel de la BNS', 'official SNB release'],
+    boc:    ['communiqué officiel de la BoC', 'official BoC release'],
+    rbnz:   ['communiqué officiel de la RBNZ', 'official RBNZ release'],
+    ecb:    ['données officielles de la BCE', 'official ECB data'],
+    manual: ['saisie manuelle', 'manual entry']
+  };
+  function sourceLabel(src){ var l = SOURCE_LABELS[src]; return l ? lbl(l[0], l[1]) : (src || ''); }
+  function safeUrl(u){ return /^https:\/\//i.test(u || '') ? u : ''; }
+  function rateTitleOf(r){
+    if(!r.rate_source) return '';
+    var t = lbl('Source : ', 'Source: ') + sourceLabel(r.rate_source) + (r.rate_as_of ? lbl(' · au ', ' · as of ') + fmtDate(r.rate_as_of) : '');
+    if(r.rate_source === 'bis' && safeUrl(r.rate_source_url) && !/bis\.org/i.test(r.rate_source_url)) t += lbl(' · confirmé par le communiqué officiel', ' · confirmed by the official release');
+    return t;
+  }
+  function sourceLink(r){
+    var u = safeUrl(r.rate_source_url); if(!u) return '';
+    return ' <a class="cb-src" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" title="' + esc(rateTitleOf(r)) + '">' + lbl('Source', 'Source') + '</a>';
   }
   function groups(p){ return { cut: Number(p.p_cut25) + Number(p.p_cut50), hold: Number(p.p_hold), hike: Number(p.p_hike25) + Number(p.p_hike50) }; }
 
@@ -336,7 +344,7 @@
       (probsAllowed ? '<th>' + lbl('Probabilités (baisse · pause · hausse)', 'Odds (cut · hold · hike)') + '</th>' : '') +
       '<th>' + lbl('Biais', 'Bias') + '</th>' +
       '</tr></thead><tbody>';
-    sorted(rows).map(shown).forEach(function(r){
+    sorted(rows).forEach(function(r){
       var m = META[r.currency] || {};
       var bps = fmtBps(r.last_change_bps);
       var nm = nextMeeting(r.currency, r);
@@ -344,11 +352,11 @@
       var p = probsAllowed ? probFor(r.currency, nm) : null;
       // Saisie manuelle → ton biais ; sinon biais calculé (marché), sinon biais saisi
       var bias = (r.manual_override && r.bias) ? biasPill(r.bias, false) : ((p && p.bias) ? biasPill(p.bias, true) : biasPill(r.bias, false));
-      var rateTitle = r.rate_as_of ? lbl('Source ', 'Source ') + esc(sourceLabel(r.rate_source)) + lbl(' · au ', ' · as of ') + fmtDate(r.rate_as_of) : '';
+      var rateTitle = esc(rateTitleOf(r));
       h += '<tr class="cb-row' + (selected === r.currency ? ' sel' : '') + '" data-cur="' + esc(r.currency) + '" tabindex="0">' +
         '<td><span class="cb-flag">' + (m.flag || '🏳️') + '</span><span class="cb-cur">' + esc(r.currency) + '</span></td>' +
         '<td class="cb-bank">' + esc(bankName(r.currency, r.bank)) + (r.manual_override ? ' <span class="cb-manual" title="' + esc(lbl('Saisie manuelle : mise à jour auto désactivée', 'Manual entry: auto-update disabled')) + '">✎</span>' : '') + '</td>' +
-        '<td class="num mono cb-rate"' + (rateTitle ? ' title="' + rateTitle + '"' : '') + '>' + fmtRate(r) + '</td>' +
+        '<td class="num mono cb-rate"' + (rateTitle ? ' title="' + rateTitle + '"' : '') + '>' + fmtRate(r) + sourceLink(r) + '</td>' +
         '<td class="num mono"><span class="cb-bps ' + bps.cls + '">' + bps.txt + '</span><div class="cb-subdate">' + fmtDate(r.last_change_date) + '</div></td>' +
         '<td class="mono">' + fmtDate(nm) +
           (cd ? ' <span class="cb-count' + (n !== null && n < 0 ? ' past' : (n !== null && n <= 7 ? ' soon' : '')) + '">' + cd + '</span>' : '') + '</td>' +
@@ -384,7 +392,7 @@
     if(!box) return;
     destroyCharts();
     if(!selected){ box.innerHTML = ''; return; }
-    var r = shown((rows || []).filter(function(x){ return x.currency === selected; })[0]);
+    var r = (rows || []).filter(function(x){ return x.currency === selected; })[0];
     if(!r){ box.innerHTML = ''; return; }
     var m = META[selected] || {};
     var nm = nextMeeting(selected, r);
@@ -494,11 +502,11 @@
     try {
       var d = await apiGet(API_PROBS);
       probsAllowed = !!d.allowed; isPublic = !!d.public;
-      probs = {}; overlay = (d.allowed && d.overlay) ? d.overlay : {};
+      probs = {};
       (d.probs || []).forEach(function(p){ probs[p.currency + '|' + p.meeting_date] = p; });
     } catch(e){
       console.warn('[CB] probabilités indisponibles', e.message);
-      probsAllowed = false; probs = {}; overlay = {};
+      probsAllowed = false; probs = {};
     }
   }
 
@@ -510,12 +518,13 @@
     try {
       var since = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
       var res = await Promise.all([
-        client.from('central_banks').select(COLS_FULL),
+        client.from('central_banks').select(COLS_URL),
         client.from('cb_meetings').select('currency, meeting_date, tentative').gte('meeting_date', since).order('meeting_date'),
         loadProbs()
       ]);
       var cb = res[0];
-      // Si la migration 004 n'est pas encore passée : colonnes de base
+      // Migrations 005 / 004 pas encore passées : colonnes disponibles
+      if(cb.error){ cb = await client.from('central_banks').select(COLS_FULL); }
       if(cb.error){ cb = await client.from('central_banks').select(COLS_BASE); }
       if(cb.error) throw cb.error;
       rows = cb.data || [];
@@ -547,8 +556,8 @@
     if(!u){ isAdmin = false; adminCheckedFor = null; render(); return; }
     if(adminCheckedFor === u.id) return;
     adminCheckedFor = u.id;
-    try { var d = await apiGet(API_ADMIN); isAdmin = !!d.admin; }
-    catch(e){ isAdmin = false; adminCheckedFor = null; }
+    try { var d = await apiGet(API_ADMIN); isAdmin = !!d.admin; sources = d.sources || {}; }
+    catch(e){ isAdmin = false; adminCheckedFor = null; sources = {}; }
     render();
   }
 
@@ -590,9 +599,9 @@
     ov.querySelector('#cb-auto').innerHTML =
       '<div class="cb-auto">' +
         '<div class="cb-form-head"><b>' + lbl('Collecte automatique', 'Automatic collection') + '</b> · ' +
-          lbl('taux BIS chaque jour, Polymarket chaque heure', 'BIS rates daily, Polymarket hourly') + '</div>' +
+          lbl('taux (BIS + communiqués officiels) et Polymarket chaque heure', 'rates (BIS + official releases) and Polymarket hourly') + '</div>' +
         '<div class="cb-auto-row">' +
-          '<button type="button" class="btn-ghost" data-job="cb-rates">↻ ' + lbl('Taux BIS', 'BIS rates') + '</button>' +
+          '<button type="button" class="btn-ghost" data-job="cb-rates">↻ ' + lbl('Taux', 'Rates') + '</button>' +
           '<button type="button" class="btn-ghost" data-job="cb-polymarket">↻ Polymarket</button>' +
           '<span class="cb-form-msg" id="cb-job-msg"></span>' +
         '</div>' +
@@ -613,7 +622,7 @@
       h += '<form class="cb-form" data-cur="' + b.cur + '">' +
         '<div class="cb-form-head"><span class="cb-flag">' + b.flag + '</span><b>' + b.cur + '</b> · ' + esc(lbl(b.bank, b.bankEn || b.bank)) +
           (r.rate_source ? ' <span class="cb-muted">· ' + lbl('source ', 'source ') + esc(sourceLabel(r.rate_source)) + '</span>' : '') +
-          (overlay[b.cur] ? ' <span class="cb-muted">· ' + lbl('affiché pour vous : ', 'shown to you: ') + esc(fmtRate(overlay[b.cur])) + ' (' + esc(sourceLabel(overlay[b.cur].rate_source)) + ')</span>' : '') + '</div>' +
+          '</div>' + sourceStatus(b.cur) +
         '<div class="cb-form-grid">' +
           '<div class="form-group"><label>' + lbl('Taux directeur (%)', 'Policy rate (%)') + '</label><input name="rate" type="number" step="0.001" inputmode="decimal" value="' + v(r.rate) + '"></div>' +
           '<div class="form-group"><label>' + lbl('Dernière décision (pb)', 'Last decision (bp)') + '</label><input name="last_change_bps" type="number" step="1" inputmode="numeric" value="' + v(r.last_change_bps) + '"></div>' +
@@ -632,6 +641,32 @@
     forms.innerHTML = h;
     forms.querySelectorAll('form').forEach(function(f){ f.addEventListener('submit', function(e){ e.preventDefault(); saveForm(f); }); });
     ov.classList.add('open');
+  }
+  // État de la dernière collecte pour une banque (BIS + source officielle)
+  function sourceStatus(cur){
+    var s = sources[cur];
+    if(!s) return '<div class="cb-status cb-muted">' + lbl('Pas encore de collecte enregistrée', 'No collection recorded yet') + '</div>';
+    if(s.state === 'manual') return '<div class="cb-status cb-muted">' + lbl('Saisie manuelle : collecte désactivée', 'Manual entry: collection disabled') + '</div>';
+    var when = s.checked_at ? new Date(s.checked_at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    var parts = [];
+    if(s.bis_error) parts.push('<span class="cb-err">✗ BIS : ' + esc(s.bis_error) + '</span>');
+    else parts.push('<span class="cb-ok">✓ BIS</span>');
+    if(s.official === 'none') parts.push('<span class="cb-muted">' + lbl('pas de source officielle (BIS uniquement)', 'no official source (BIS only)') + '</span>');
+    else if(s.official === 'error') parts.push('<span class="cb-err">✗ ' + lbl('officiel : ', 'official: ') + esc(s.official_error || '') + '</span>');
+    else parts.push('<span class="cb-ok">✓ ' + lbl('officiel', 'official') + (s.official_date ? ' (' + fmtDate(s.official_date) + ' · ' + esc(s.official_rate) + ' %)' : '') + '</span>');
+    if(s.note) parts.push('<span class="cb-warn">⚠ ' + esc(s.note) + '</span>');
+    if(s.applied === 'kept') parts.push('<span class="cb-warn">' + lbl('dernière valeur officielle conservée', 'last official value kept') + '</span>');
+    parts.push('<span class="cb-muted">' + lbl('affiché : ', 'shown: ') + esc(sourceLabel(s.source)) + (when ? ' · ' + when : '') + '</span>');
+    return '<div class="cb-status">' + parts.join(' · ') + '</div>';
+  }
+  async function refreshSources(){
+    try { var d = await apiGet(API_ADMIN); sources = d.sources || {}; } catch(e){}
+    var ov = document.getElementById('cbEditModal');
+    if(ov && ov.classList.contains('open')) ov.querySelectorAll('.cb-form').forEach(function(f){
+      var old = f.querySelector('.cb-status'); if(!old) return;
+      var tmp = document.createElement('div'); tmp.innerHTML = sourceStatus(f.getAttribute('data-cur'));
+      old.replaceWith(tmp.firstChild);
+    });
   }
   function closeEdit(){ var ov = document.getElementById('cbEditModal'); if(ov) ov.classList.remove('open'); }
 
@@ -655,8 +690,9 @@
       var n = (d.updated || d.meetings || []).length;
       msg.className = 'cb-form-msg ' + (d.errors && d.errors.length ? 'err' : 'ok');
       msg.textContent = '✓ ' + n + lbl(' élément(s) mis à jour', ' item(s) updated') +
-        (d.corrected && d.corrected.length ? ' · ' + lbl('corrigé via Polymarket (résolu) : ', 'corrected via Polymarket (resolved): ') + d.corrected.join(', ') : '') + (d.errors && d.errors.length ? ' · ' + d.errors.join(' | ') : '');
+        (d.official && d.official.length ? ' · ' + lbl('communiqués officiels appliqués : ', 'official releases applied: ') + d.official.join(', ') : '') + (d.errors && d.errors.length ? ' · ' + d.errors.join(' | ') : '');
       await load();
+      if(job === 'cb-rates') await refreshSources();
     } catch(e){
       msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);
     } finally { btn.disabled = false; }
@@ -708,6 +744,7 @@
   document.addEventListener('click', function(e){
     var t = e.target;
     if(t && t.id === 'cb-edit-btn'){ openEdit(); return; }
+    if(t && t.closest && t.closest('a.cb-src')) return;          // lien « Source » : n'ouvre pas le détail
     var tr = t && t.closest ? t.closest('.cb-row') : null;
     if(tr) select(tr.getAttribute('data-cur'));
   });
@@ -721,7 +758,7 @@
     var client = getSb();
     if(client) client.auth.onAuthStateChange(function(event){
       setTimeout(function(){
-        if(event === 'SIGNED_OUT'){ rows = null; probs = {}; overlay = {}; probsAllowed = false; isAdmin = false; adminCheckedFor = null; selected = null; render(); return; }
+        if(event === 'SIGNED_OUT'){ rows = null; probs = {}; sources = {}; probsAllowed = false; isAdmin = false; adminCheckedFor = null; selected = null; render(); return; }
         if(event === 'TOKEN_REFRESHED') return;
         if(typeof currentPage !== 'undefined' && currentPage === 'mk-cb') onShow();
       }, 0);

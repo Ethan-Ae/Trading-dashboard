@@ -1,5 +1,5 @@
 // ════════════════════════════════════════════════════════════════
-//  GET /api/cron/cb-rates — Taux directeurs BIS → central_banks (1×/jour)
+//  GET /api/cron/cb-rates — Taux directeurs BIS + sources officielles → central_banks (1×/heure)
 //
 //  Appelé par les Cron Jobs Vercel (vercel.json), qui envoient
 //  « Authorization: Bearer <CRON_SECRET> ». Le compte admin peut aussi

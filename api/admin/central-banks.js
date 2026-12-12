@@ -3,6 +3,7 @@
 //
 //  GET  (Authorization: Bearer <access_token>)
 //       → { admin: true|false }  — sert à afficher le bouton « Modifier »
+//       (admin : + sources, l'état de chaque source lors de la dernière collecte)
 //  POST (Authorization: Bearer <access_token>)
 //       Body : { currency, rate, last_change_bps, last_change_date,
 //                next_meeting, bias, manual_override }
@@ -17,7 +18,8 @@
 //      devises connues, avec validation de chaque champ.
 // ════════════════════════════════════════════════════════════════
 
-import { supabaseAdmin, getUserFromReq } from '../_lib/server.js';
+import { supabaseAdmin, getUserFromReq, getSetting } from '../_lib/server.js';
+import { SOURCES_KEY } from '../_lib/cb-jobs.js';
 
 // Devises autorisées → nom de la banque enregistré
 const BANKS = {
@@ -25,7 +27,8 @@ const BANKS = {
   CHF: 'BNS', CAD: 'BoC', AUD: 'RBA', NZD: 'RBNZ',
 };
 const BIASES = ['hausse', 'pause', 'baisse'];
-const COLS = 'currency, bank, rate, rate_upper, rate_as_of, rate_source, last_change_date, last_change_bps, next_meeting, bias, manual_override, updated_at';
+const COLS = 'currency, bank, rate, rate_upper, rate_as_of, rate_source, rate_source_url, last_change_date, last_change_bps, next_meeting, bias, manual_override, updated_at';
+const COLS_NO_URL = COLS.replace(' rate_source_url,', '');   // tant que la migration 005 n'est pas passée
 
 // Validation : renvoie { value } ou { error }
 function numOrNull(v, { min, max, integer }) {
@@ -56,7 +59,10 @@ export default async function handler(req, res) {
     if (auth.error) return res.status(auth.status).json({ error: auth.error });
 
     // GET : indique seulement si le compte connecté est admin
-    if (req.method === 'GET') return res.status(200).json({ admin: auth.isAdmin });
+    if (req.method === 'GET') {
+      if (!auth.isAdmin) return res.status(200).json({ admin: false });
+      return res.status(200).json({ admin: true, sources: (await getSetting(SOURCES_KEY, {})) || {} });
+    }
 
     if (!auth.isAdmin) return res.status(403).json({ error: 'Accès refusé' });
 
@@ -88,6 +94,7 @@ export default async function handler(req, res) {
       rate_upper: null,                                   // saisie manuelle : taux unique
       rate_as_of: new Date().toISOString().slice(0, 10),
       rate_source: 'manual',
+      rate_source_url: null,
       manual_override: mo === true,
       last_change_bps: bps.value,
       last_change_date: lcd.value,
@@ -98,11 +105,16 @@ export default async function handler(req, res) {
 
     // Upsert sur la clé primaire currency : met à jour la ligne de cette
     // banque (ou la crée si elle n'existe pas encore). Aucune autre table touchée.
-    const { data, error } = await supabaseAdmin
+    let { data, error } = await supabaseAdmin
       .from('central_banks')
       .upsert(row, { onConflict: 'currency' })
       .select(COLS)
       .single();
+    if (error && /rate_source_url/.test(error.message || '')) {
+      const { rate_source_url, ...rest } = row;
+      ({ data, error } = await supabaseAdmin
+        .from('central_banks').upsert(rest, { onConflict: 'currency' }).select(COLS_NO_URL).single());
+    }
 
     if (error) {
       console.error('[admin/central-banks] upsert échec', error);

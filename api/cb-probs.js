@@ -2,7 +2,7 @@
 //  /api/cb-probs — probabilités Polymarket des réunions de banques centrales
 //
 //  GET  (Authorization: Bearer <access_token>)
-//       → { allowed, admin, public, probs: [...], overlay: { USD: {rate,…} } }
+//       → { allowed, admin, public, probs: [...] }
 //       ?currency=USD&meeting=2027-01-27 → + history: [...] pour cette réunion
 //  POST (admin uniquement) Body : { public: true|false }
 //       → ouvre / ferme les probabilités aux clients (app_settings)
@@ -13,7 +13,7 @@
 //  lisibles QUE par ce point d'entrée (service role).
 // ════════════════════════════════════════════════════════════════
 import { supabaseAdmin, getUserFromReq, getSetting } from './_lib/server.js';
-import { BANKS, biasFromProbs, isoDay, OVERLAY_KEY } from './_lib/cb-jobs.js';
+import { BANKS, biasFromProbs, isoDay } from './_lib/cb-jobs.js';
 
 const PROB_COLS = 'currency, meeting_date, event_slug, p_cut50, p_cut25, p_hold, p_hike25, p_hike50, expected_bps, liquidity, volume, fetched_at';
 const HIST_COLS = 'observed_at, p_cut50, p_cut25, p_hold, p_hike25, p_hike50, expected_bps, liquidity';
@@ -51,8 +51,6 @@ export default async function handler(req, res) {
     const out = {
       allowed: true, admin: auth.isAdmin, public: isPublic,
       probs: (probs || []).map(p => ({ ...p, bias: biasFromProbs(p) })),
-      // Taux corrigés par les décisions Polymarket résolues (même règle d'accès)
-      overlay: (await getSetting(OVERLAY_KEY, {})) || {},
     };
 
     // Historique d'une réunion (au clic sur une banque)
