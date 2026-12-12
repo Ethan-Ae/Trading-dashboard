@@ -66,6 +66,81 @@ export function summarizeRates(obs) {
   return { asOf, rate, lastChangeDate, lastChangeBps };
 }
 
+// ── Décisions Polymarket RÉSOLUES (rattrapage du retard de publication BIS) ──
+// Une décision est retenue si l'événement est clos et qu'exactement UNE issue
+// a été résolue « Oui » (prix [1,0]). Date de décision = min(date de fin, date
+// de clôture) en UTC. En cas de résolutions contradictoires pour une même
+// date, la décision est ignorée.
+const BUCKET_BPS = { p_cut50: -50, p_cut25: -25, p_hold: 0, p_hike25: 25, p_hike50: 50 };
+
+export function resolvedDecision(ev) {
+  if (!ev || ev.closed !== true) return null;
+  let winner = null, yesCount = 0;
+  for (const m of ev.markets || []) {
+    const k = outcomeBucket(m.groupItemTitle || m.question);
+    if (!k) continue;
+    let prices = m.outcomePrices;
+    try { if (typeof prices === 'string') prices = JSON.parse(prices); } catch { prices = null; }
+    if (!Array.isArray(prices) || m.closed === false) return null;   // issue pas encore tranchée
+    const yes = parseFloat(prices[0]);
+    if (yes === 1) { winner = k; yesCount++; }
+    else if (yes !== 0) return null;                                 // prix non définitif
+  }
+  if (yesCount !== 1) return null;
+  const days = [ev.endDate, ev.closedTime].map(d => String(d || '').slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  if (!days.length) return null;
+  const date = days.sort()[0];
+  // « 50+ bps » : on ne peut pas connaître l'ampleur exacte au-delà de 50 → ignoré
+  if (winner === 'p_cut50' || winner === 'p_hike50') {
+    const lbl = (ev.markets || []).map(m => m.groupItemTitle || '').join(' ');
+    if (/50\s*\+/.test(lbl)) return { date, bps: BUCKET_BPS[winner], slug: ev.slug, approx: true };
+  }
+  return { date, bps: BUCKET_BPS[winner], slug: ev.slug, approx: false };
+}
+
+async function searchClosedEvents(fetchImpl, q) {
+  const all = [];
+  for (let page = 1; page <= 4; page++) {
+    const u = `${GAMMA_URL}/public-search?` + new URLSearchParams({ q, limit_per_type: '50', events_status: 'closed', page: String(page) });
+    const j = JSON.parse(await fetchText(fetchImpl, u));
+    if (Array.isArray(j.events)) all.push(...j.events);
+    if (!j.pagination || !j.pagination.hasMore) break;
+  }
+  return all;
+}
+
+// Décisions résolues des `days` derniers jours, triées par date (une par date)
+export async function recentResolvedDecisions(fetchImpl, b, now, days = 30) {
+  const from = isoDay(now.getTime() - days * DAY), to = isoDay(now);
+  const byDate = new Map();
+  for (const ev of await searchClosedEvents(fetchImpl, b.pmQuery)) {
+    if (!b.pmTitle.test(ev.title || '')) continue;
+    const d = resolvedDecision(ev);
+    if (!d || d.date < from || d.date > to) continue;
+    const prev = byDate.get(d.date);
+    if (prev === undefined) byDate.set(d.date, d);
+    else if (prev && prev.bps !== d.bps) byDate.set(d.date, null);       // contradiction → ignorée
+  }
+  return [...byDate.values()].filter(Boolean).sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+// La BIS « couvre » une décision si elle montre un changement à partir de cette
+// date, ou si elle publie 10 jours ou plus après sans changement (la BIS fait foi).
+export const BIS_TRUST_DAYS = 10;
+export function applyResolved(s, decisions) {
+  let rate = s.rate, lastDate = s.lastChangeDate, lastBps = s.lastChangeBps, used = null;
+  for (const d of decisions) {
+    const covered = (s.lastChangeDate && s.lastChangeDate >= d.date) || dayDiff(s.asOf, d.date) >= BIS_TRUST_DAYS;
+    // Pause : le taux ne change pas, la BIS reste la source
+    if (covered || d.approx || d.bps === 0) continue;
+    rate = Math.round((rate + d.bps / 100) * 1000) / 1000;
+    lastDate = d.date; lastBps = d.bps;
+    used = d;
+  }
+  return used ? { rate, lastChangeDate: lastDate, lastChangeBps: lastBps, asOf: used.date, source: 'polymarket_resolved', slug: used.slug }
+              : { rate: s.rate, lastChangeDate: s.lastChangeDate, lastChangeBps: s.lastChangeBps, asOf: s.asOf, source: 'bis' };
+}
+
 export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {}) {
   const today = isoDay(now);
   const start = isoDay(now.getTime() - 8 * 365 * DAY);
@@ -81,16 +156,22 @@ export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {})
   const nextMeeting = {};
   for (const m of meetings || []) if (!nextMeeting[m.currency]) nextMeeting[m.currency] = m.meeting_date;
 
-  const rows = [], errors = [], skipped = [];
+  const rows = [], errors = [], skipped = [], corrected = [];
   await Promise.all(Object.entries(BANKS).map(async ([cur, b]) => {
     if (locked.has(cur)) { skipped.push(cur); return; }
     try {
       const csv = await fetchText(fetchImpl, `${BIS_URL}/D.${b.bis}?startPeriod=${start}&detail=dataonly&format=csv`);
-      const s = summarizeRates(parseBisCsv(csv));
-      if (!s) throw new Error('aucune observation');
+      const bis = summarizeRates(parseBisCsv(csv));
+      if (!bis) throw new Error('aucune observation');
+      // Décisions Polymarket résolues plus récentes que la BIS (erreur non bloquante)
+      let decisions = [];
+      try { decisions = await recentResolvedDecisions(fetchImpl, b, now); }
+      catch (e) { errors.push(`${cur}: Polymarket résolu indisponible (${e.message})`); }
+      const s = applyResolved(bis, decisions);
+      if (s.source !== 'bis') corrected.push(`${cur} ${s.lastChangeBps > 0 ? '+' : ''}${s.lastChangeBps} pb (${s.asOf})`);
       const row = {
         currency: cur, bank: b.bank,
-        rate: s.rate, rate_upper: null, rate_as_of: s.asOf, rate_source: 'bis',
+        rate: s.rate, rate_upper: null, rate_as_of: s.asOf, rate_source: s.source,
         next_meeting: nextMeeting[cur] || null,
         updated_at: new Date().toISOString(),
       };
@@ -107,7 +188,7 @@ export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {})
     const { error } = await sb.from('central_banks').upsert(rows, { onConflict: 'currency' });
     if (error) throw new Error('écriture central_banks : ' + error.message);
   }
-  return { updated: rows.map(r => r.currency).sort(), skipped, errors };
+  return { updated: rows.map(r => r.currency).sort(), corrected: corrected.sort(), skipped, errors };
 }
 
 // ── Polymarket ──────────────────────────────────────────────────────────────
@@ -139,7 +220,23 @@ export function eventToProbs(ev) {
   return { ...p, expected_bps: Math.round(expected * 100) / 100 };
 }
 
-// Biais à partir de la variation attendue (±12,5 pb = une demi-décision)
+// Biais à partir des probabilités : « incertain » si les deux scénarios les plus
+// probables (baisse · pause · hausse) sont à moins de 10 points l'un de l'autre,
+// sinon selon la variation attendue (±12,5 pb = une demi-décision).
+export const UNCERTAIN_GAP = 0.10;
+export function biasFromProbs(p) {
+  if (!p) return null;
+  const g = [
+    Number(p.p_cut25) + Number(p.p_cut50),
+    Number(p.p_hold),
+    Number(p.p_hike25) + Number(p.p_hike50),
+  ];
+  if (g.some(x => !Number.isFinite(x))) return null;
+  g.sort((a, b) => b - a);
+  if (g[0] - g[1] < UNCERTAIN_GAP - 1e-9) return 'incertain';
+  return biasFromExpected(p.expected_bps === null || p.expected_bps === undefined ? null : Number(p.expected_bps));
+}
+
 export function biasFromExpected(bps) {
   if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return null;
   if (bps >= 12.5) return 'hausse';

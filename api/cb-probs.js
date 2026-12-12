@@ -13,7 +13,7 @@
 //  lisibles QUE par ce point d'entrée (service role).
 // ════════════════════════════════════════════════════════════════
 import { supabaseAdmin, getUserFromReq, getSetting } from './_lib/server.js';
-import { BANKS, biasFromExpected, isoDay } from './_lib/cb-jobs.js';
+import { BANKS, biasFromProbs, isoDay } from './_lib/cb-jobs.js';
 
 const PROB_COLS = 'currency, meeting_date, event_slug, p_cut50, p_cut25, p_hold, p_hike25, p_hike50, expected_bps, liquidity, volume, fetched_at';
 const HIST_COLS = 'observed_at, p_cut50, p_cut25, p_hold, p_hike25, p_hike50, expected_bps, liquidity';
@@ -50,7 +50,7 @@ export default async function handler(req, res) {
 
     const out = {
       allowed: true, admin: auth.isAdmin, public: isPublic,
-      probs: (probs || []).map(p => ({ ...p, bias: biasFromExpected(p.expected_bps === null ? null : Number(p.expected_bps)) })),
+      probs: (probs || []).map(p => ({ ...p, bias: biasFromProbs(p) })),
     };
 
     // Historique d'une réunion (au clic sur une banque)
