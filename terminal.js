@@ -209,6 +209,15 @@
 
   var rows = null, meetings = [], loadError = null, loading = false;
   var probsAllowed = false, isPublic = false, probs = {};    // probs['USD|2027-01-27']
+  var overlay = {};   // taux corrigés « Polymarket (résolu) » — servis seulement si autorisé
+  // Ligne affichée : taux BIS, remplacé par la correction Polymarket si autorisé
+  function shown(r){
+    var o = probsAllowed && r && overlay[r.currency];
+    if(!o) return r;
+    var x = {}; for(var k in r) x[k] = r[k];
+    ['rate', 'rate_upper', 'rate_as_of', 'rate_source', 'last_change_date', 'last_change_bps'].forEach(function(k){ if(o[k] !== undefined) x[k] = o[k]; });
+    return x;
+  }
   var isAdmin = false, adminCheckedFor = null;
   var selected = null, history = {}, charts = [];
 
@@ -327,7 +336,7 @@
       (probsAllowed ? '<th>' + lbl('Probabilités (baisse · pause · hausse)', 'Odds (cut · hold · hike)') + '</th>' : '') +
       '<th>' + lbl('Biais', 'Bias') + '</th>' +
       '</tr></thead><tbody>';
-    sorted(rows).forEach(function(r){
+    sorted(rows).map(shown).forEach(function(r){
       var m = META[r.currency] || {};
       var bps = fmtBps(r.last_change_bps);
       var nm = nextMeeting(r.currency, r);
@@ -375,7 +384,7 @@
     if(!box) return;
     destroyCharts();
     if(!selected){ box.innerHTML = ''; return; }
-    var r = (rows || []).filter(function(x){ return x.currency === selected; })[0];
+    var r = shown((rows || []).filter(function(x){ return x.currency === selected; })[0]);
     if(!r){ box.innerHTML = ''; return; }
     var m = META[selected] || {};
     var nm = nextMeeting(selected, r);
@@ -485,11 +494,11 @@
     try {
       var d = await apiGet(API_PROBS);
       probsAllowed = !!d.allowed; isPublic = !!d.public;
-      probs = {};
+      probs = {}; overlay = (d.allowed && d.overlay) ? d.overlay : {};
       (d.probs || []).forEach(function(p){ probs[p.currency + '|' + p.meeting_date] = p; });
     } catch(e){
       console.warn('[CB] probabilités indisponibles', e.message);
-      probsAllowed = false; probs = {};
+      probsAllowed = false; probs = {}; overlay = {};
     }
   }
 
@@ -603,7 +612,8 @@
       var v = function(x){ return (x === null || x === undefined) ? '' : esc(x); };
       h += '<form class="cb-form" data-cur="' + b.cur + '">' +
         '<div class="cb-form-head"><span class="cb-flag">' + b.flag + '</span><b>' + b.cur + '</b> · ' + esc(lbl(b.bank, b.bankEn || b.bank)) +
-          (r.rate_source ? ' <span class="cb-muted">· ' + lbl('source ', 'source ') + esc(sourceLabel(r.rate_source)) + '</span>' : '') + '</div>' +
+          (r.rate_source ? ' <span class="cb-muted">· ' + lbl('source ', 'source ') + esc(sourceLabel(r.rate_source)) + '</span>' : '') +
+          (overlay[b.cur] ? ' <span class="cb-muted">· ' + lbl('affiché pour vous : ', 'shown to you: ') + esc(fmtRate(overlay[b.cur])) + ' (' + esc(sourceLabel(overlay[b.cur].rate_source)) + ')</span>' : '') + '</div>' +
         '<div class="cb-form-grid">' +
           '<div class="form-group"><label>' + lbl('Taux directeur (%)', 'Policy rate (%)') + '</label><input name="rate" type="number" step="0.001" inputmode="decimal" value="' + v(r.rate) + '"></div>' +
           '<div class="form-group"><label>' + lbl('Dernière décision (pb)', 'Last decision (bp)') + '</label><input name="last_change_bps" type="number" step="1" inputmode="numeric" value="' + v(r.last_change_bps) + '"></div>' +
@@ -711,7 +721,7 @@
     var client = getSb();
     if(client) client.auth.onAuthStateChange(function(event){
       setTimeout(function(){
-        if(event === 'SIGNED_OUT'){ rows = null; probs = {}; probsAllowed = false; isAdmin = false; adminCheckedFor = null; selected = null; render(); return; }
+        if(event === 'SIGNED_OUT'){ rows = null; probs = {}; overlay = {}; probsAllowed = false; isAdmin = false; adminCheckedFor = null; selected = null; render(); return; }
         if(event === 'TOKEN_REFRESHED') return;
         if(typeof currentPage !== 'undefined' && currentPage === 'mk-cb') onShow();
       }, 0);

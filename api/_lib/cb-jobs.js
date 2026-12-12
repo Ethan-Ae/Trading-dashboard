@@ -141,16 +141,26 @@ export function applyResolved(s, decisions) {
               : { rate: s.rate, lastChangeDate: s.lastChangeDate, lastChangeBps: s.lastChangeBps, asOf: s.asOf, source: 'bis' };
 }
 
+// Correction « Polymarket (résolu) » : app_settings[OVERLAY_KEY] = { USD: {...}, ... }
+// (aucune policy RLS sur app_settings → jamais lisible directement par un client)
+export const OVERLAY_KEY = 'cb_rate_overlay';
+// Fed : la BIS publie le MILIEU de la fourchette cible (largeur 25 pb)
+const upperFor = (cur, rate) => (cur === 'USD' ? Math.round((rate + 0.125) * 1000) / 1000 : null);
+
 export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {}) {
   const today = isoDay(now);
   const start = isoDay(now.getTime() - 8 * 365 * DAY);
 
-  const [{ data: cbRows, error: e1 }, { data: meetings, error: e2 }] = await Promise.all([
+  const [{ data: cbRows, error: e1 }, { data: meetings, error: e2 }, { data: ovRow, error: e3 }] = await Promise.all([
     sb.from('central_banks').select('currency, manual_override'),
     sb.from('cb_meetings').select('currency, meeting_date').gte('meeting_date', today).order('meeting_date'),
+    sb.from('app_settings').select('value').eq('key', OVERLAY_KEY).maybeSingle(),
   ]);
   if (e1) throw new Error('lecture central_banks : ' + e1.message);
   if (e2) throw new Error('lecture cb_meetings : ' + e2.message);
+  if (e3) throw new Error('lecture app_settings : ' + e3.message);
+  const prevOverlay = (ovRow && ovRow.value && typeof ovRow.value === 'object') ? ovRow.value : {};
+  const overlay = {};
 
   const locked = new Set((cbRows || []).filter(r => r.manual_override).map(r => r.currency));
   const nextMeeting = {};
@@ -158,7 +168,7 @@ export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {})
 
   const rows = [], errors = [], skipped = [], corrected = [];
   await Promise.all(Object.entries(BANKS).map(async ([cur, b]) => {
-    if (locked.has(cur)) { skipped.push(cur); return; }
+    if (locked.has(cur)) { skipped.push(cur); return; }           // verrou : pas de correction non plus
     try {
       const csv = await fetchText(fetchImpl, `${BIS_URL}/D.${b.bis}?startPeriod=${start}&detail=dataonly&format=csv`);
       const bis = summarizeRates(parseBisCsv(csv));
@@ -167,20 +177,27 @@ export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {})
       let decisions = [];
       try { decisions = await recentResolvedDecisions(fetchImpl, b, now); }
       catch (e) { errors.push(`${cur}: Polymarket résolu indisponible (${e.message})`); }
-      const s = applyResolved(bis, decisions);
-      if (s.source !== 'bis') corrected.push(`${cur} ${s.lastChangeBps > 0 ? '+' : ''}${s.lastChangeBps} pb (${s.asOf})`);
+      // central_banks = BIS uniquement (vue client)
       const row = {
         currency: cur, bank: b.bank,
-        rate: s.rate, rate_upper: null, rate_as_of: s.asOf, rate_source: s.source,
+        rate: bis.rate, rate_upper: upperFor(cur, bis.rate), rate_as_of: bis.asOf, rate_source: 'bis',
         next_meeting: nextMeeting[cur] || null,
         updated_at: new Date().toISOString(),
       };
-      // Fed : la BIS publie le MILIEU de la fourchette cible (largeur 25 pb)
-      if (cur === 'USD') { row.rate_upper = Math.round((s.rate + 0.125) * 1000) / 1000; }
-      if (s.lastChangeDate) { row.last_change_date = s.lastChangeDate; row.last_change_bps = s.lastChangeBps; }
+      if (bis.lastChangeDate) { row.last_change_date = bis.lastChangeDate; row.last_change_bps = bis.lastChangeBps; }
       rows.push(row);
+      // Correction Polymarket (résolu) : stockée à part, servie seulement par /api/cb-probs
+      const s = applyResolved(bis, decisions);
+      if (s.source !== 'bis') {
+        corrected.push(`${cur} ${s.lastChangeBps > 0 ? '+' : ''}${s.lastChangeBps} pb (${s.asOf})`);
+        overlay[cur] = {
+          rate: s.rate, rate_upper: upperFor(cur, s.rate), rate_as_of: s.asOf, rate_source: s.source,
+          last_change_date: s.lastChangeDate, last_change_bps: s.lastChangeBps, event_slug: s.slug,
+        };
+      }
     } catch (e) {
       errors.push(`${cur}: ${e.message}`);
+      if (prevOverlay[cur]) overlay[cur] = prevOverlay[cur];        // BIS indisponible : on garde l'ancienne correction
     }
   }));
 
@@ -188,6 +205,9 @@ export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {})
     const { error } = await sb.from('central_banks').upsert(rows, { onConflict: 'currency' });
     if (error) throw new Error('écriture central_banks : ' + error.message);
   }
+  const { error: eo } = await sb.from('app_settings')
+    .upsert({ key: OVERLAY_KEY, value: overlay, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+  if (eo) throw new Error('écriture app_settings : ' + eo.message);
   return { updated: rows.map(r => r.currency).sort(), corrected: corrected.sort(), skipped, errors };
 }
 
