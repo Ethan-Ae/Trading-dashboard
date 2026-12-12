@@ -265,9 +265,18 @@
     return lbl('passée', 'past');
   }
   function biasPill(b, auto){
-    var map = { hausse: ['up', 'Hausse', 'Hike'], pause: ['flat', 'Pause', 'Hold'], baisse: ['down', 'Baisse', 'Cut'] };
+    var map = { hausse: ['up', 'Hausse', 'Hike'], pause: ['flat', 'Pause', 'Hold'], baisse: ['down', 'Baisse', 'Cut'], incertain: ['unsure', 'Incertain', 'Uncertain'] };
     var m = map[b]; if(!m) return '<span class="cb-muted">—</span>';
-    return '<span class="cb-bias ' + m[0] + '"' + (auto ? ' title="' + esc(lbl('Calculé à partir des probabilités du marché', 'Computed from market probabilities')) + '"' : '') + '>' + lbl(m[1], m[2]) + '</span>';
+    var tip = b === 'incertain'
+      ? lbl('Les deux scénarios les plus probables sont à moins de 10 points', 'The two most likely scenarios are less than 10 points apart')
+      : lbl('Calculé à partir des probabilités du marché', 'Computed from market probabilities');
+    return '<span class="cb-bias ' + m[0] + '"' + (auto ? ' title="' + esc(tip) + '"' : '') + '>' + lbl(m[1], m[2]) + '</span>';
+  }
+  function sourceLabel(src){
+    if(src === 'polymarket_resolved') return lbl('Polymarket (résolu)', 'Polymarket (resolved)');
+    if(src === 'bis') return 'BIS';
+    if(src === 'manual') return lbl('Saisie manuelle', 'Manual entry');
+    return src || '';
   }
   function groups(p){ return { cut: Number(p.p_cut25) + Number(p.p_cut50), hold: Number(p.p_hold), hike: Number(p.p_hike25) + Number(p.p_hike50) }; }
 
@@ -326,7 +335,7 @@
       var p = probsAllowed ? probFor(r.currency, nm) : null;
       // Saisie manuelle → ton biais ; sinon biais calculé (marché), sinon biais saisi
       var bias = (r.manual_override && r.bias) ? biasPill(r.bias, false) : ((p && p.bias) ? biasPill(p.bias, true) : biasPill(r.bias, false));
-      var rateTitle = r.rate_as_of ? lbl('Source ', 'Source ') + esc((r.rate_source || '').toUpperCase()) + lbl(' · au ', ' · as of ') + fmtDate(r.rate_as_of) : '';
+      var rateTitle = r.rate_as_of ? lbl('Source ', 'Source ') + esc(sourceLabel(r.rate_source)) + lbl(' · au ', ' · as of ') + fmtDate(r.rate_as_of) : '';
       h += '<tr class="cb-row' + (selected === r.currency ? ' sel' : '') + '" data-cur="' + esc(r.currency) + '" tabindex="0">' +
         '<td><span class="cb-flag">' + (m.flag || '🏳️') + '</span><span class="cb-cur">' + esc(r.currency) + '</span></td>' +
         '<td class="cb-bank">' + esc(bankName(r.currency, r.bank)) + (r.manual_override ? ' <span class="cb-manual" title="' + esc(lbl('Saisie manuelle : mise à jour auto désactivée', 'Manual entry: auto-update disabled')) + '">✎</span>' : '') + '</td>' +
@@ -594,7 +603,7 @@
       var v = function(x){ return (x === null || x === undefined) ? '' : esc(x); };
       h += '<form class="cb-form" data-cur="' + b.cur + '">' +
         '<div class="cb-form-head"><span class="cb-flag">' + b.flag + '</span><b>' + b.cur + '</b> · ' + esc(lbl(b.bank, b.bankEn || b.bank)) +
-          (r.rate_source ? ' <span class="cb-muted">· ' + lbl('source ', 'source ') + esc(r.rate_source) + '</span>' : '') + '</div>' +
+          (r.rate_source ? ' <span class="cb-muted">· ' + lbl('source ', 'source ') + esc(sourceLabel(r.rate_source)) + '</span>' : '') + '</div>' +
         '<div class="cb-form-grid">' +
           '<div class="form-group"><label>' + lbl('Taux directeur (%)', 'Policy rate (%)') + '</label><input name="rate" type="number" step="0.001" inputmode="decimal" value="' + v(r.rate) + '"></div>' +
           '<div class="form-group"><label>' + lbl('Dernière décision (pb)', 'Last decision (bp)') + '</label><input name="last_change_bps" type="number" step="1" inputmode="numeric" value="' + v(r.last_change_bps) + '"></div>' +
@@ -635,7 +644,8 @@
       var d = await authedFetch('/api/cron/' + job);
       var n = (d.updated || d.meetings || []).length;
       msg.className = 'cb-form-msg ' + (d.errors && d.errors.length ? 'err' : 'ok');
-      msg.textContent = '✓ ' + n + lbl(' élément(s) mis à jour', ' item(s) updated') + (d.errors && d.errors.length ? ' · ' + d.errors.join(' | ') : '');
+      msg.textContent = '✓ ' + n + lbl(' élément(s) mis à jour', ' item(s) updated') +
+        (d.corrected && d.corrected.length ? ' · ' + lbl('corrigé via Polymarket (résolu) : ', 'corrected via Polymarket (resolved): ') + d.corrected.join(', ') : '') + (d.errors && d.errors.length ? ' · ' + d.errors.join(' | ') : '');
       await load();
     } catch(e){
       msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);

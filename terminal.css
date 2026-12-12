@@ -105,6 +105,8 @@ body[data-space="markets"] .topbar-right > .btn-add { display: none !important; 
 .cb-bias.up   { color: var(--green); background: rgba(48,209,88,.12); }
 .cb-bias.down { color: var(--red);   background: rgba(255,69,58,.12); }
 .cb-bias.flat { color: var(--text2); background: var(--bg3); }
+.cb-bias.unsure { color: var(--text3); background: transparent; border: 1px dashed var(--sep); padding: 2px 9px; }
+.cb-chip .cb-bias.unsure { padding: 0 6px; }
 
 /* Formulaire d'édition (admin) */
 .cb-modal { width: 720px; }
