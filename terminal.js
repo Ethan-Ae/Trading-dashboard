@@ -1746,7 +1746,8 @@
   var WHY = {
     cats:   { fr: 'moins de 2 catégories disponibles', en: 'fewer than 2 categories available' },
     short:  { fr: 'au moins une série exclue faute d’historique', en: 'at least one series excluded for short history' },
-    single: { fr: 'une catégorie repose sur une seule série à l’historique incomplet', en: 'a category relies on a single series with incomplete history' }
+    single: { fr: 'une catégorie repose sur une seule série à l’historique incomplet', en: 'a category relies on a single series with incomplete history' },
+    nodata: { fr: 'au moins une série prévue n’a encore aucune donnée', en: 'at least one expected series has no data yet' }
   };
   function lowConf(c){
     var l = data && data.last[c], det = l ? data.details[c + '|' + l.now.score_date] : null;
@@ -1769,7 +1770,8 @@
   }
   var XREASON = {
     short: { fr: 'exclue : historique insuffisant', en: 'excluded: history too short' },
-    stale: { fr: 'exclue : plus publiée récemment', en: 'excluded: not published recently' }
+    stale: { fr: 'exclue : plus publiée récemment', en: 'excluded: not published recently' },
+    nodata: { fr: 'exclue : aucune donnée collectée', en: 'excluded: no data collected' }
   };
   function catOf(key){ var s = data && data.names[key]; return s ? s.category : 'autre'; }
   function seriesName(key){ var s = data && data.names[key]; return s ? lbl(s.name, s.name_en || s.name) : key; }
@@ -1840,6 +1842,8 @@
         '<td class="num mono">' + deltaHtml(c, true) + '</td>' +
         CATS.map(function(k){
           var v = l[k.id];
+          if(det && det.empty && det.empty.indexOf(k.id) >= 0)
+            return '<td class="num mono md-cat" title="' + esc(lbl('Aucune série disponible : comptée 0, poids conservé', 'No series available: counted as 0, weight kept')) + '"><span class="cb-muted">0*</span></td>';
           return '<td class="num mono md-cat ' + tone(v, 5) + '"' + (miss.indexOf(k.id) >= 0 ? ' title="' + esc(lbl('Catégorie indisponible : son poids est réparti sur les autres', 'Category unavailable: its weight is spread over the others')) + '"' : '') + '>' +
             (isNum(v) ? fmtScore(v, true) : '<span class="cb-muted">n/d</span>') + '</td>';
         }).join('') +
@@ -1904,19 +1908,29 @@
     h += '<div class="md-cats">' + CATS.map(function(k){
       var v = now[k.id], p = prev ? prev[k.id] : null, w = dNow && dNow.w ? dNow.w[k.id] : null;
       var d = (isNum(v) && isNum(p)) ? Number(v) - Number(p) : null;
+      var cov = dNow && dNow.cov ? dNow.cov[k.id] : null;
+      var covTxt = cov && cov[0] < cov[1] ? ' · <span class="md-cov">' + cov[0] + '/' + cov[1] + lbl(' séries', ' series') + '</span>' : '';
+      if(dNow && dNow.empty && dNow.empty.indexOf(k.id) >= 0)
+        return '<div class="md-catcard off"><div class="md-kpi-l">' + esc(lbl(k.fr, k.en)) + (isNum(w) ? ' <span class="cb-muted">· ' + Math.round(Number(w) * 100) + ' %</span>' : '') + '</div><div class="md-kpi-v cb-muted">0</div>' +
+          '<div class="md-kpi-s">' + lbl('Aucune série disponible', 'No series available') + covTxt + lbl(' : comptée 0, poids conservé', ': counted as 0, weight kept') + '</div></div>';
       if(!isNum(v)) return '<div class="md-catcard off"><div class="md-kpi-l">' + esc(lbl(k.fr, k.en)) + '</div><div class="md-kpi-v cb-muted">n/d</div>' +
-        '<div class="md-kpi-s">' + lbl('Indisponible : poids réparti', 'Unavailable: weight spread') + '</div></div>';
+        '<div class="md-kpi-s">' + lbl('Pas de source : poids réparti', 'No source: weight spread') + '</div></div>';
       return '<div class="md-catcard"><div class="md-kpi-l">' + esc(lbl(k.fr, k.en)) + (isNum(w) ? ' <span class="cb-muted">· ' + Math.round(Number(w) * 100) + ' %</span>' : '') + '</div>' +
         '<div class="md-kpi-v mono ' + tone(v, 5) + '">' + fmtScore(v, true) + '</div>' +
-        '<div class="md-kpi-s">' + lbl('1 mois : ', '1 month: ') + (d === null ? '—' : '<span class="md-delta ' + tone(d, .5) + '">' + fmtScore(d, true) + '</span>') + '</div></div>';
+        '<div class="md-kpi-s">' + lbl('1 mois : ', '1 month: ') + (d === null ? '—' : '<span class="md-delta ' + tone(d, .5) + '">' + fmtScore(d, true) + '</span>') + covTxt + '</div></div>';
     }).join('') + '</div>';
     var lw = lowConf(c);
     if(lw){
       h += '<div class="cb-source md-note md-conf-note"><span class="md-conf">' + lbl('confiance faible', 'low confidence') + '</span> ' +
         esc(lw.map(function(w){ return WHY[w] ? lbl(WHY[w].fr, WHY[w].en) : w; }).join(' ; ')) + '.</div>';
     }
+    var partial = dNow && dNow.cov ? CATS.filter(function(k){ var cv = dNow.cov[k.id]; return cv && cv[0] < cv[1]; }) : [];
+    if(partial.length){
+      h += '<div class="cb-source md-note">' + lbl('Couverture partielle : le score d’une catégorie est multiplié par sa part de séries utilisables (', 'Partial coverage: a category’s score is multiplied by its share of usable series (') +
+        esc(partial.map(function(k){ return lbl(k.fr, k.en) + ' ' + dNow.cov[k.id][0] + '/' + dNow.cov[k.id][1]; }).join(', ')) + ').</div>';
+    }
     if(dNow && dNow.miss && dNow.miss.length){
-      h += '<div class="cb-source md-note">' + lbl('Catégorie absente : ', 'Missing category: ') + esc(dNow.miss.map(function(x){ return lbl(CAT_LBL[x].fr, CAT_LBL[x].en); }).join(', ')) +
+      h += '<div class="cb-source md-note">' + lbl('Catégorie sans source : ', 'Category without a source: ') + esc(dNow.miss.map(function(x){ return lbl(CAT_LBL[x].fr, CAT_LBL[x].en); }).join(', ')) +
         lbl(' — poids réparti au prorata : ', ' — weight spread pro rata: ') +
         esc(CATS.filter(function(k){ return dNow.w && isNum(dNow.w[k.id]); }).map(function(k){ return lbl(k.fr, k.en) + ' ' + Math.round(dNow.w[k.id] * 100) + ' %'; }).join(', ')) + '.</div>';
     }

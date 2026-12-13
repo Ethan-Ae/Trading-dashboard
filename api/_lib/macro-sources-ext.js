@@ -196,7 +196,8 @@ async function bfs(list, ctx) {
 //  plus anciennes, une à la fois.
 const NZ = 'https://www.stats.govt.nz';
 const NZ_MONTHS = ['march', 'june', 'september', 'december'];
-const NZ_DELAY = 10000, NZ_BUDGET = 30000;
+// Budget par passage : 90 s (≈ 8 requêtes espacées de 10 s) ; la fonction dispose de 300 s.
+const NZ_DELAY = 10000, NZ_BUDGET = 90000;
 
 function nzQuarter(y, q) { return { y, q, slugPart: `${NZ_MONTHS[q - 1]}-${y}-quarter`, date: `${y}-${pad((q - 1) * 3 + 1)}-01` }; }
 function nzShift({ y, q }, n) { const t = y * 4 + (q - 1) + n; return nzQuarter(Math.floor(t / 4), (t % 4) + 1); }
@@ -213,8 +214,9 @@ function nzClient() {
   let last = 0;
   return {
     left: () => NZ_BUDGET - (Date.now() - t0),
-    async get(url, as = 'text', timeoutMs = 25000) {
-      timeoutMs = Math.min(timeoutMs, Math.max(8000, NZ_BUDGET - (Date.now() - t0) + 12000));
+    // big = gros fichier (CSV du PIB, ~20 Mo) : délai propre, non raccourci par le budget restant
+    async get(url, as = 'text', timeoutMs = 25000, big = false) {
+      if (!big) timeoutMs = Math.min(timeoutMs, Math.max(8000, NZ_BUDGET - (Date.now() - t0) + 12000));
       const wait = last ? last + NZ_DELAY - Date.now() : 0;
       if (wait > 0) await sleep(wait);
       if (Date.now() - t0 > NZ_BUDGET) { const e = new Error('budget'); e.budget = true; throw e; }
@@ -249,7 +251,7 @@ async function nzFilePoints(client, asset, group, cache) {
       // CSV long : Series_reference,Period,Data_value,… — filtré en flux (le PIB pèse ~20 Mo)
       const want = new Set(group.map((s) => s.opt.code));
       const found = {};
-      const r = await client.get(NZ + asset, 'response', 60000);
+      const r = await client.get(NZ + asset, 'response', 90000, true);
       const dec = new TextDecoder();
       let rest = '';
       const take = (line) => {
@@ -258,7 +260,7 @@ async function nzFilePoints(client, asset, group, cache) {
       };
       const reader = r.body.getReader();
       let timedOut = false;
-      const timer = setTimeout(() => { timedOut = true; reader.cancel().catch(() => {}); }, 40000);
+      const timer = setTimeout(() => { timedOut = true; reader.cancel().catch(() => {}); }, 75000);
       try {
         for (;;) {
           const { done, value } = await reader.read();
@@ -304,10 +306,13 @@ async function statsnz(list, ctx) {
   const client = nzClient();
   const groups = {};
   for (const s of list) (groups[s.opt.release] ||= []).push(s);
-  // Ordre tournant : si le budget manque, ce ne sont pas toujours les mêmes qui attendent
+  // Ordre : d'abord les publications dont une série n'a encore AUCUNE donnée,
+  // puis ordre tournant (si le budget manque, ce ne sont pas toujours les mêmes qui attendent)
   const names = Object.keys(groups).sort();
   const rot = ctx.now.getUTCHours() % Math.max(1, names.length);
-  const order = names.slice(rot).concat(names.slice(0, rot));
+  const turn = names.slice(rot).concat(names.slice(0, rot));
+  const empty = (p) => groups[p].some((s) => !ctx.hasData[s.key]);
+  const order = turn.filter(empty).concat(turn.filter((p) => !empty(p)));
   const cache = {};
   const now = nzFromDate(ctx.now.toISOString().slice(0, 7) + '-01');
 

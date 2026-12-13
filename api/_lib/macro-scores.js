@@ -23,9 +23,15 @@
 //  poids normal — et moyenne pondérée des catégories (WEIGHTS) ramenée de
 //  −100 à +100 (z = ±3 ↔ ±100). Une catégorie sans série voit son poids
 //  réparti au prorata sur les autres (details.miss).
-//  Confiance faible (details.conf) : moins de 2 catégories, une série exclue
-//  faute d'historique, ou une catégorie qui repose sur une seule série dont
-//  l'historique sur 3 ans n'est pas complet (FULL_VARS).
+//  Couverture : toute série active du catalogue compte comme « prévue », même
+//  sans aucune donnée (exclue, raison 'nodata'). Le z moyen d'une catégorie
+//  est multiplié par sa couverture (séries utilisables / séries prévues).
+//  Une catégorie prévue mais vide compte pour 0 en gardant son poids
+//  (details.empty) ; seul le poids d'une catégorie SANS série au catalogue
+//  est réparti sur les autres (details.miss).
+//  Confiance faible (details.conf) : moins de 2 catégories utilisables, une
+//  série exclue faute d'historique ou sans données, ou une catégorie qui
+//  repose sur une seule série dont l'historique sur 3 ans n'est pas complet.
 //
 //  Historique quotidien sur 3 ans, « en temps réel » : un jour J ne voit que
 //  les valeurs publiées au plus tard ce jour-là (released_at, sinon
@@ -148,40 +154,50 @@ export function seriesWeights(zs) {
 }
 
 // ─── Score d'une devise un jour donné, à partir des z disponibles ─────────
+//  catOfKey : catégorie de CHAQUE série prévue (utilisable ou non) ; zByKey : séries utilisables.
 export function combine(zByKey, catOfKey, info = {}) {
-  const byCat = {};
+  const byCat = {}, expected = {};
+  for (const [k, c] of Object.entries(catOfKey)) expected[c] = (expected[c] || 0) + 1;
   for (const [k, z] of Object.entries(zByKey)) (byCat[catOfKey[k]] ||= []).push([k, z]);
-  const cats = {}, miss = [], sw = {};
+  const cats = {}, miss = [], empty = [], sw = {}, cov = {};
   for (const c of CATEGORIES) {
-    const l = byCat[c];
-    if (!l || !l.length) { miss.push(c); continue; }
+    const exp = expected[c] || 0;
+    if (!exp) { miss.push(c); continue; }              // aucune série au catalogue : poids réparti
+    const l = byCat[c] || [];
+    cov[c] = [l.length, exp];
+    if (!l.length) { empty.push(c); cats[c] = 0; continue; }   // prévue mais vide : neutre, poids conservé
     const w = seriesWeights(l.map((x) => x[1]));
-    cats[c] = l.reduce((s, x, i) => s + w[i] * x[1], 0);
+    cats[c] = l.reduce((s, x, i) => s + w[i] * x[1], 0) * Math.min(1, l.length / exp);
     l.forEach((x, i) => { sw[x[0]] = Math.round(w[i] * 1000) / 1000; });
   }
   const present = CATEGORIES.filter((c) => cats[c] !== undefined);
+  const usable = present.filter((c) => !empty.includes(c));
+  if (!usable.length) return null;
   const wSum = present.reduce((s, c) => s + WEIGHTS[c], 0);
-  if (!wSum) return null;
   const w = {};
   let tot = 0;
   for (const c of present) { w[c] = WEIGHTS[c] / wSum; tot += w[c] * cats[c]; }
   // Confiance
   const why = [];
-  if (present.length < 2) why.push('cats');
-  if (Object.values(info.x || {}).includes('short')) why.push('short');
+  const xs = Object.values(info.x || {});
+  if (usable.length < 2) why.push('cats');
+  if (xs.includes('short')) why.push('short');
+  if (xs.includes('nodata')) why.push('nodata');
   // Catégorie à une seule série : signalée seulement si son historique n'est pas complet
-  if (present.some((c) => byCat[c].length === 1 && !(info.full || {})[byCat[c][0][0]])) why.push('single');
+  if (usable.some((c) => byCat[c].length === 1 && !(info.full || {})[byCat[c][0][0]])) why.push('single');
   const scale = (z) => (100 * z) / Z_CAP;
   return {
     total: r1(scale(tot)),
-    cats: Object.fromEntries(CATEGORIES.map((c) => [c, cats[c] === undefined ? null : r1(scale(cats[c]))])),
+    cats: Object.fromEntries(CATEGORIES.map((c) => [c, cats[c] === undefined || empty.includes(c) ? null : r1(scale(cats[c]))])),
     details: {
       z: Object.fromEntries(Object.entries(zByKey).map(([k, z]) => [k, r2(z)])),
       w: Object.fromEntries(Object.entries(w).map(([c, x]) => [c, Math.round(x * 1000) / 1000])),
       sw,                                   // poids de chaque série dans sa catégorie (après plafond)
-      miss,
+      cov,                                  // par catégorie : [séries utilisables, séries prévues]
+      miss,                                 // catégories sans série au catalogue (poids réparti)
+      empty,                                // catégories prévues mais sans série utilisable (comptées 0)
       s: info.s || {},                      // par série : [variations, écart-type, dernière, moy. 3 préc.]
-      x: info.x || {},                      // séries exclues : 'short' (historique) | 'stale' (plus publiée)
+      x: info.x || {},                      // séries exclues : 'short' | 'stale' | 'nodata'
       conf: why.length ? 'low' : 'ok',
       why,
     },
@@ -245,7 +261,7 @@ export async function runScores({ sb, now = new Date() }) {
     const freq = freqOf(s);
     const invert = s.good === -1 || (s.good === null && s.higher_is_better === false);
     const ev = seriesEvents(obs[s.id] || [], freq, invert, { smooth: isNoisy(s, freq) });
-    if (!ev.length) continue;
+    // Série prévue même sans donnée : comptée dans la couverture (exclue « nodata »)
     (perCur[s.currency] ||= []).push({ key: s.series_key, cat: s.category, freq, ev });
   }
 
@@ -264,7 +280,7 @@ export async function runScores({ sb, now = new Date() }) {
       const z = {}, sInfo = {}, xInfo = {}, fullInfo = {};
       list.forEach((x, i) => {
         while (ptr[i] + 1 < x.ev.length && x.ev[ptr[i] + 1].t <= endOfDay) ptr[i]++;
-        if (ptr[i] < 0) return;
+        if (ptr[i] < 0) { xInfo[x.key] = 'nodata'; return; }
         const e = x.ev[ptr[i]];
         // Série sans nouvelle valeur depuis trop longtemps : ignorée
         if (addMonths(e.period, STALE_MONTHS[x.freq] + (x.freq === 'Q' ? 3 : 1)) < iso(t)) { xInfo[x.key] = 'stale'; return; }
@@ -279,6 +295,7 @@ export async function runScores({ sb, now = new Date() }) {
         croissance: c.cats.croissance, sentiment: c.cats.sentiment, total: c.total, details: c.details, computed_at: computedAt });
       n++; last = c;
     }
+    if (!n) result.missing.push(cur);
     result.currencies[cur] = { days: n, total: last ? last.total : null, miss: last ? last.details.miss : null,
       conf: last ? last.details.conf : null, excluded: last ? last.details.x : null };
   }

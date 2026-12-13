@@ -372,3 +372,4 @@ body:not(.md-allowed) .topbar .nav-pill[data-mk-page="mk-macro"] { display: none
 .md-excl td { opacity: .65; }
 .md-excl-why { font-style: italic; color: var(--text3); font-size: .74rem; }
 .md-nominal { font-size: .66rem; font-weight: 400; color: var(--text3); font-style: italic; margin-top: 2px; white-space: normal; }
+.md-cov { color: #ff9f0a; }
