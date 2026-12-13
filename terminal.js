@@ -1243,9 +1243,7 @@
   ];
   // Économies pas encore branchées (même texte que api/_lib/macro-catalog.js)
   var PENDING = {
-    JPY: { fr: 'Sources japonaises (e-Stat, Cabinet Office, METI, BoJ) : branchement en cours.', en: 'Japanese sources (e-Stat, Cabinet Office, METI, BoJ): connection in progress.' },
-    CHF: { fr: 'Sources suisses (OFS, SECO) : branchement en cours.', en: 'Swiss sources (FSO, SECO): connection in progress.' },
-    NZD: { fr: 'Sources néo-zélandaises (Stats NZ) : branchement en cours.', en: 'New Zealand sources (Stats NZ): connection in progress.' }
+    JPY: { fr: 'Sources japonaises (e-Stat, Cabinet Office) : branchement en cours.', en: 'Japanese sources (e-Stat, Cabinet Office): connection in progress.' }
   };
   // Trous assumés (aucune source officielle gratuite réutilisable)
   var MISSING = {
@@ -1253,7 +1251,11 @@
     GBP: { sentiment: { fr: 'Confiance : GfK et CBI sont sous licence payante', en: 'Confidence: GfK and CBI are paid licences' } },
     CAD: { sentiment: { fr: 'Confiance : pas de source officielle mensuelle gratuite', en: 'Confidence: no free official monthly source' } },
     AUD: { sentiment: { fr: 'Confiance : Westpac et NAB sont sous licence payante', en: 'Confidence: Westpac and NAB are paid licences' },
-           croissance: { fr: 'Production industrielle : pas de série mensuelle à l’ABS', en: 'Industrial production: no monthly ABS series' } }
+           croissance: { fr: 'Production industrielle : pas de série mensuelle à l’ABS', en: 'Industrial production: no monthly ABS series' } },
+    CHF: { sentiment: { fr: 'Confiance : l’indice du SECO exige une autorisation écrite pour toute reproduction ; KOF et procure.ch sont sous licence', en: 'Confidence: SECO’s index requires written consent to reproduce; KOF and procure.ch are licensed' },
+           croissance: { fr: 'PIB trimestriel : publié par le SECO, reproduction soumise à autorisation écrite', en: 'Quarterly GDP: published by SECO, reproduction requires written consent' } },
+    NZD: { sentiment: { fr: 'Confiance : ANZ, Westpac et NZIER sont sous licence payante', en: 'Confidence: ANZ, Westpac and NZIER are paid licences' },
+           croissance: { fr: 'Production industrielle : pas de série officielle mensuelle', en: 'Industrial production: no official monthly series' } }
   };
 
   var cur = 'USD', cache = {}, loading = {}, errors = {};

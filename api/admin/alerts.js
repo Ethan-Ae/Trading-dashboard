@@ -10,11 +10,15 @@
 //   - date de réunion officiellement déplacée (60 derniers jours) ;
 //   - collecte en échec (dernier passage en erreur et aucune réussite
 //     depuis 24 h — 7 jours pour le COT, 35 jours pour le calendrier ;
-//     24 h pour la macro par pays).
+//     24 h pour la macro par pays) ;
+//   - macro par pays : une source officielle en échec depuis plus de 3 h
+//     (format changé, fichier déplacé, licence modifiée…), même si les
+//     autres sources fonctionnent.
 //  Une alerte disparaît d'elle-même quand la cause est résolue.
 // ════════════════════════════════════════════════════════════════
 import { supabaseAdmin, getUserFromReq, getSetting } from '../_lib/server.js';
 import { CAL_STATE_KEY, readMeetings, guardAlerts, active } from '../_lib/cb-calendar.js';
+import { SOURCES_STATE_KEY } from '../_lib/macro-jobs.js';
 
 const BANK = { USD: ['Fed', 'Fed'], EUR: ['BCE', 'ECB'], GBP: ['BoE', 'BoE'], JPY: ['BoJ', 'BoJ'], CHF: ['BNS', 'SNB'], CAD: ['BoC', 'BoC'], AUD: ['RBA', 'RBA'], NZD: ['RBNZ', 'RBNZ'] };
 const JOBS = {
@@ -25,6 +29,9 @@ const JOBS = {
   'macro':         { h: 24,      fr: 'Macro par pays',        en: 'Macro by country' },
 };
 const OK = ['ok', 'partial', 'alert'];
+const MACRO_SRC = { bls: 'BLS', bea: 'BEA', census: 'Census', fed: 'Fed (G.17)', eurostat: 'Eurostat', ons: 'ONS',
+  statcan: 'Statistique Canada', abs: 'ABS', bfs: 'OFS', statsnz: 'Stats NZ', estat: 'e-Stat' };
+const MACRO_GRACE_H = 3;
 
 function fmtFr(d) { const [y, m, j] = d.split('-'); return `${j}/${m}/${y}`; }
 
@@ -96,6 +103,18 @@ export async function buildAlerts(sb, now = new Date()) {
     alerts.push({ id: `job:${job}:${okAt || 'never'}`, level: 'error',
       fr: `Collecte « ${j.fr} » en échec depuis ${okAt ? 'le ' + new Date(okAt).toLocaleString('fr-FR', { timeZone: 'UTC' }) + ' UTC' : 'toujours'}` + (l.error ? ` : ${String(l.error).slice(0, 160)}` : ''),
       en: `"${j.en}" collection failing since ${okAt ? okAt.slice(0, 16).replace('T', ' ') + ' UTC' : 'always'}` + (l.error ? `: ${String(l.error).slice(0, 160)}` : '') });
+  }
+  // 5) Macro par pays : source en échec
+  const ms = (await getSetting(SOURCES_STATE_KEY, null)) || {};
+  for (const [src, st] of Object.entries(ms)) {
+    if (!st || !st.error || !st.since) continue;
+    if (now - Date.parse(st.since) < MACRO_GRACE_H * 3600000) continue;
+    const name = MACRO_SRC[src] || src;
+    const series = (st.series || []).join(', ');
+    const since = new Date(st.since);
+    alerts.push({ id: `macro:${src}:${st.since}`, level: 'error',
+      fr: `Macro par pays : source ${name} en échec depuis le ${since.toLocaleString('fr-FR', { timeZone: 'UTC' })} UTC (${series}) : ${String(st.error).slice(0, 160)}`,
+      en: `Macro by country: ${name} source failing since ${st.since.slice(0, 16).replace('T', ' ')} UTC (${series}): ${String(st.error).slice(0, 160)}` });
   }
   return alerts;
 }

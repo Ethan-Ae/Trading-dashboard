@@ -13,6 +13,13 @@ import { READERS, startYear } from './macro-sources.js';
 
 const KEEP_YEARS = 6;           // historique conservé à l'affichage (+ l'année en cours)
 const PAGE = 1000;              // taille de page PostgREST
+const SOURCE_TIMEOUT_MS = 150000; // une source bloquée ne doit pas bloquer les autres (fonction : 300 s max)
+
+function withTimeout(promise, ms, msg) {
+  let t;
+  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })])
+    .finally(() => clearTimeout(t));
+}
 
 // ─── Calcul de la valeur affichée ────────────────────────────────────────
 function addMonths(date, n) {
@@ -81,14 +88,14 @@ function blsAllowed(now, force) {
 
 // ─── Collecte complète ───────────────────────────────────────────────────
 export async function runMacro({ sb, only = null, force = false, now = new Date() }) {
-  const result = { series: 0, written: 0, unchanged: 0, skipped: [], errors: [], latest: {} };
+  const result = { series: 0, written: 0, unchanged: 0, skipped: [], errors: [], latest: {}, failed: {} };
   const meta = await syncSeries(sb);
   const list = SERIES.filter((s) => !only || only.includes(s.currency) || only.includes(s.key));
   const minDate = `${startYear(KEEP_YEARS)}-01-01`;
   const nowIso = now.toISOString();
 
   // Contexte pour les sources « fichier » (ne retélécharger que si la version a changé)
-  const ctx = { versions: {}, hasData: {} };
+  const ctx = { versions: {}, hasData: {}, oldest: {}, now };
   for (const s of list) {
     const m = meta[s.key];
     ctx.versions[s.key] = m ? m.source_version : null;
@@ -108,24 +115,25 @@ export async function runMacro({ sb, only = null, force = false, now = new Date(
     if (!m) return;
     existing[s.key] = await existingObs(sb, m.id);
     ctx.hasData[s.key] = existing[s.key].size > 0;
+    ctx.oldest[s.key] = existing[s.key].size ? [...existing[s.key].keys()].reduce((a, b) => (b < a ? b : a)) : null;   // plus ancienne date connue
   }));
 
   await Promise.all(Object.entries(bySource).map(async ([src, group]) => {
     let raw;
-    try { raw = await READERS[src](group, ctx); }
-    catch (e) { group.forEach((s) => result.errors.push(`${s.key} : ${e.message}`)); return; }
+    try { raw = await withTimeout(READERS[src](group, ctx), SOURCE_TIMEOUT_MS, `${src} : délai dépassé`); }
+    catch (e) { group.forEach((s) => { result.errors.push(`${s.key} : ${e.message}`); result.failed[s.key] = e.message; }); return; }
 
     for (const s of group) {
       const r = raw[s.key] || { error: 'pas de réponse' };
       const m = meta[s.key];
       if (r.skipped) { result.skipped.push(`${s.key} (${r.skipped})`); continue; }
-      if (r.error) { result.errors.push(`${s.key} : ${r.error}`); continue; }
+      if (r.error) { result.errors.push(`${s.key} : ${r.error}`); result.failed[s.key] = r.error; continue; }
       if (r.unchanged) { result.unchanged++; continue; }
       if (!m) { result.errors.push(`${s.key} : série absente de macro_series`); continue; }
       result.series++;
 
       const pts = transformPoints(r.points, s.transform, s.freq).filter((p) => p.date >= minDate);
-      if (!pts.length) { result.errors.push(`${s.key} : aucune valeur calculable`); continue; }
+      if (!pts.length) { result.errors.push(`${s.key} : aucune valeur calculable`); result.failed[s.key] = 'aucune valeur calculable'; continue; }
       const last = pts[pts.length - 1];
       // Date de publication « globale » (ex. ONS, Eurostat) : seulement pour le dernier point
       if (!last.released_at && r.released_at) last.released_at = r.released_at;
@@ -133,11 +141,13 @@ export async function runMacro({ sb, only = null, force = false, now = new Date(
 
       const old = existing[s.key] || new Map();
       const initial = old.size === 0;
+      const firstOld = initial ? '' : [...old.keys()].reduce((a, b) => (b < a ? b : a));
       const inserts = [], updates = [];
       for (const p of pts) {
         if (!old.has(p.date)) {
           inserts.push({ series_id: m.id, period_date: p.date, value: p.value, fetched_at: nowIso,
-            released_at: p.released_at, first_seen_at: initial ? null : nowIso });
+            // Historique ajouté après coup (plus ancien que l'existant) : pas une nouvelle publication
+            released_at: p.released_at, first_seen_at: (initial || p.date < firstOld) ? null : nowIso });
         } else if (old.get(p.date) === null || Math.abs(old.get(p.date) - p.value) > 1e-9) {
           // Révision officielle : nouvelle valeur, la date de 1re publication est conservée
           updates.push({ series_id: m.id, period_date: p.date, value: p.value, fetched_at: nowIso });
@@ -147,7 +157,7 @@ export async function runMacro({ sb, only = null, force = false, now = new Date(
         for (let i = 0; i < batch.length; i += 500) {
           const { error } = await sb.from('macro_observations')
             .upsert(batch.slice(i, i + 500), { onConflict: 'series_id,period_date', defaultToNull: false });
-          if (error) { result.errors.push(`${s.key} : écriture — ${error.message}`); break; }
+          if (error) { result.errors.push(`${s.key} : écriture — ${error.message}`); result.failed[s.key] = 'écriture — ' + error.message; break; }
           result.written += Math.min(500, batch.length - i);
         }
       }
@@ -156,5 +166,29 @@ export async function runMacro({ sb, only = null, force = false, now = new Date(
       }
     }
   }));
+  await saveSourceState(sb, list, result, bySource, nowIso).catch((e) => console.error('[macro] état des sources', e));
   return result;
+}
+
+// ─── État par source (alerte admin si une source casse) ─────────────────
+//  app_settings['macro_sources_state'] = { [source]: { error, series[], since, ok_at } }
+//  « since » = début de la panne (conservé tant qu'elle dure) ; une source
+//  dont toutes les séries lues répondent repasse à l'état normal. Les séries
+//  reportées (budget, créneau, clé absente) ne changent rien.
+export const SOURCES_STATE_KEY = 'macro_sources_state';
+async function saveSourceState(sb, list, result, bySource, nowIso) {
+  const { data } = await sb.from('app_settings').select('value').eq('key', SOURCES_STATE_KEY).maybeSingle();
+  const state = (data && data.value) || {};
+  for (const [src, group] of Object.entries(bySource)) {
+    const failed = group.filter((s) => result.failed[s.key]);
+    const read = group.filter((s) => !result.skipped.some((x) => x.startsWith(s.key + ' ')));
+    const prev = state[src] || {};
+    if (failed.length) {
+      state[src] = { error: String(result.failed[failed[0].key]).slice(0, 300), series: failed.map((s) => s.key),
+        since: prev.error ? prev.since : nowIso, ok_at: prev.ok_at || null };
+    } else if (read.length) {
+      state[src] = { error: null, series: [], since: null, ok_at: nowIso };
+    }
+  }
+  await sb.from('app_settings').upsert({ key: SOURCES_STATE_KEY, value: state, updated_at: nowIso }, { onConflict: 'key' });
 }

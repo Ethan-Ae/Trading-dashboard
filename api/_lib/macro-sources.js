@@ -6,56 +6,10 @@
 //  Lecture seule : aucun accès à la base ici.
 // ════════════════════════════════════════════════════════════════
 
-const UA = 'rates-dashboard/1.0 (macro data; official open-data APIs)';
+import { EXT_READERS } from './macro-sources-ext.js';
 
-async function http(url, { method = 'GET', headers = {}, body, timeoutMs = 25000, as = 'json' } = {}) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const r = await fetch(url, { method, body, signal: ctrl.signal, redirect: 'follow',
-      headers: { 'User-Agent': UA, Accept: as === 'json' ? 'application/json' : '*/*', ...headers } });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    if (as === 'response') return r;
-    if (as === 'text') return await r.text();
-    return await r.json();
-  } catch (e) {
-    if (e.name === 'AbortError') throw new Error('délai dépassé');
-    throw e;
-  } finally { clearTimeout(t); }
-}
-
-const num = (v) => {
-  if (v === null || v === undefined) return null;
-  const n = Number(String(v).replace(/,/g, '').trim());
-  return String(v).trim() === '' || !Number.isFinite(n) ? null : n;
-};
-const pad = (n) => String(n).padStart(2, '0');
-// 'YYYY-MM', 'YYYY-Qn', 'YYYY-MM-DD' → 'YYYY-MM-01'
-export function periodDate(p) {
-  const s = String(p || '').trim();
-  let m = /^(\d{4})-?Q([1-4])$/.exec(s);
-  if (m) return `${m[1]}-${pad((+m[2] - 1) * 3 + 1)}-01`;
-  m = /^(\d{4})-(\d{2})(?:-\d{2})?$/.exec(s);
-  if (m) return `${m[1]}-${m[2]}-01`;
-  return null;
-}
-const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
-
-export function startYear(years = 7) { return new Date().getUTCFullYear() - years; }
-
-// Heure locale de Toronto (StatCan « 2026-12-04T08:30 ») → ISO UTC
-function torontoIso(local) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(local || '');
-  if (!m) return null;
-  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Toronto', hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess));
-  const g = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  const asLocal = Date.UTC(+g.year, +g.month - 1, +g.day, +g.hour % 24, +g.minute);
-  return new Date(guess + (guess - asLocal)).toISOString();
-}
-
-const sortPts = (pts) => pts.filter((p) => p.date && p.value !== null).sort((a, b) => a.date.localeCompare(b.date));
+import { http, num, periodDate, startYear, sortPts, MONTHS, pad, torontoIso } from './macro-util.js';
+export { http, num, periodDate, startYear, sortPts } from './macro-util.js';
 
 // ─── BLS (API v2 avec clé, sinon v1 : 25 requêtes / jour) ────────────────
 async function bls(list) {
@@ -252,4 +206,4 @@ async function abs(list) {
   return out;
 }
 
-export const READERS = { bls, fed, bea, census, eurostat, ons, statcan, abs };
+export const READERS = { bls, fed, bea, census, eurostat, ons, statcan, abs, ...EXT_READERS };

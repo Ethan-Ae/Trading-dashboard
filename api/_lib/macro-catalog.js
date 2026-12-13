@@ -6,7 +6,9 @@
 //  Sources : uniquement officielles, gratuites, réutilisation commerciale
 //  permise avec citation (BLS / BEA / Census / Fed : domaine public ;
 //  Eurostat : réutilisation libre avec citation ; ONS : OGL v3 ;
-//  StatCan : Licence du gouvernement ouvert ; ABS : CC BY 4.0).
+//  StatCan : Licence du gouvernement ouvert ; ABS : CC BY 4.0 ;
+//  OFS : « OPEN-BY », usage commercial permis avec source, vérifié à chaque
+//  lecture dans les métadonnées du fichier ; Stats NZ : CC BY 4.0).
 //
 //  transform : valeur affichée calculée à partir de la série brute
 //    level  → valeur telle quelle          yoy → % sur un an
@@ -21,16 +23,18 @@ export const CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD
 
 // Économies dont la collecte n'est pas encore branchée (affichées « en préparation »)
 export const PENDING = {
-  JPY: { fr: 'Sources japonaises (e-Stat, Cabinet Office, METI, BoJ) : clé e-Stat requise, branchement en cours.',
-         en: 'Japanese sources (e-Stat, Cabinet Office, METI, BoJ): e-Stat key required, connection in progress.' },
-  CHF: { fr: 'Sources suisses (OFS, SECO) : publiées en fichiers Excel, branchement en cours.',
-         en: 'Swiss sources (FSO, SECO): published as Excel files, connection in progress.' },
-  NZD: { fr: 'Stats NZ : clé API requise, branchement en cours.',
-         en: 'Stats NZ: API key required, connection in progress.' },
+  JPY: { fr: 'Sources japonaises (e-Stat, Cabinet Office) : branchement en cours.',
+         en: 'Japanese sources (e-Stat, Cabinet Office): connection in progress.' },
 };
 
 const EUROSTAT = (ds, q) => ({ source: 'eurostat', code: `${ds}?${q}` });
 const ONS = (path) => ({ source: 'ons', code: path });
+// OFS : n° de commande du fichier + feuille + ligne (code ou libellé) → code stable en base
+const BFS = (order, sheet, match, extra = {}) => ({ source: 'bfs', code: `${order}:${String(match).replace(/^\/|\/$/g, '')}`,
+  opt: { order, sheet, match, ...extra } });
+// Stats NZ : publication + fichier + code de série
+const NZ = (release, file, code, extra = {}) => ({ source: 'statsnz', code: `${release}:${code}${extra.calc ? ':' + extra.calc : ''}`,
+  opt: { release, file, code, ...extra } });
 
 export const SERIES = [
   // ─── USD ──────────────────────────────────────────────────────────────
@@ -178,6 +182,52 @@ export const SERIES = [
   { key: 'AUD.retail', currency: 'AUD', category: 'croissance', fr: 'Ventes au détail a/a (nominal)', en: 'Retail turnover y/y (nominal)',
     source: 'abs', code: 'HSI_RETAIL_TURNOVER,1.0.0/13.AUS.20.CUR.20.M', freq: 'M', transform: 'yoy', unit: '%', good: 1,
     url: 'https://www.abs.gov.au/statistics/economy/finance/monthly-household-spending-indicator', cite: 'Australian Bureau of Statistics' },
+  // ─── CHF (Office fédéral de la statistique, fichiers Excel « OPEN-BY ») ─
+  //  Le PIB trimestriel et la confiance des consommateurs sont publiés par le
+  //  SECO, dont les conditions (admin.ch) exigent un accord écrit pour toute
+  //  reproduction → non affichés (voir MISSING).
+  { key: 'CHF.cpi', currency: 'CHF', category: 'inflation', fr: 'IPC a/a', en: 'CPI y/y',
+    ...BFS('su-f-05.02.66', 'VAR_m-12', '100_100'), freq: 'M', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.bfs.admin.ch/bfs/fr/home/statistiques/prix/indice-prix-consommation.html', cite: 'Office fédéral de la statistique (OFS)' },
+  { key: 'CHF.cpi_core', currency: 'CHF', category: 'inflation', fr: 'Inflation sous-jacente 1 a/a', en: 'Core inflation 1 y/y',
+    ...BFS('su-f-05.02.66', 'VAR_m-12', '1170_103'), freq: 'M', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.bfs.admin.ch/bfs/fr/home/statistiques/prix/indice-prix-consommation.html', cite: 'Office fédéral de la statistique (OFS)' },
+  { key: 'CHF.unemp', currency: 'CHF', category: 'emploi', fr: 'Taux de chômage BIT (CVS)', en: 'ILO unemployment rate (SA)',
+    ...BFS('je-f-03.03.01.03', /^Trimestriel \(1991/, /^Valeurs désaisonnalisées, total/), freq: 'Q', transform: 'level', unit: '%', good: -1,
+    url: 'https://www.bfs.admin.ch/bfs/fr/home/statistiques/travail-remuneration/chomage-places-vacantes.html', cite: 'Office fédéral de la statistique (OFS)' },
+  { key: 'CHF.emp', currency: 'CHF', category: 'emploi', fr: 'Personnes en emploi (var., CVS)', en: 'Employed persons (chg., SA)',
+    ...BFS('je-f-03.02.01.02', 'Trimestriel', 'Total, valeurs désaisonnalisées'), freq: 'Q', transform: 'diff', unit: 'k', good: 1,
+    url: 'https://www.bfs.admin.ch/bfs/fr/home/statistiques/travail-remuneration/activite-professionnelle-temps-travail.html', cite: 'Office fédéral de la statistique (OFS)' },
+  { key: 'CHF.retail', currency: 'CHF', category: 'croissance', fr: 'Ventes au détail a/a (réel)', en: 'Retail sales y/y (real)',
+    ...BFS('je-f-06.03.02.01.02', 'Indices', '47: Total du commerce de détail', { after: /^Indices réels/ }), freq: 'M', transform: 'yoy', unit: '%', good: 1,
+    url: 'https://www.bfs.admin.ch/bfs/fr/home/statistiques/industrie-services/commerce-detail.html', cite: 'Office fédéral de la statistique (OFS)' },
+  { key: 'CHF.ip', currency: 'CHF', category: 'croissance', fr: 'Production industrielle a/a', en: 'Industrial production y/y',
+    ...BFS('je-f-06.03.01.02.01-02', 'Variations', 'Production totale (activités économiques)'), freq: 'M', transform: 'level', unit: '%', good: 1,
+    url: 'https://www.bfs.admin.ch/bfs/fr/home/statistiques/industrie-services/production-chiffres-affaires.html', cite: 'Office fédéral de la statistique (OFS)' },
+
+  // ─── NZD (Stats NZ, fichiers des publications, CC BY 4.0) ─────────────
+  //  Données trimestrielles : la Nouvelle-Zélande ne publie ni CPI ni emploi mensuels.
+  { key: 'NZD.cpi', currency: 'NZD', category: 'inflation', fr: 'CPI a/a', en: 'CPI y/y',
+    ...NZ('consumers-price-index', /^consumers-price-index-[a-z]+-\d{4}-quarter-index-numbers\.csv$/, 'CPIQ.SE9A'), freq: 'Q', transform: 'yoy', unit: '%', good: 0,
+    url: 'https://www.stats.govt.nz/indicators/consumers-price-index-cpi/', cite: 'Stats NZ (CC BY 4.0)' },
+  { key: 'NZD.cpi_core', currency: 'NZD', category: 'inflation', fr: 'CPI hors alimentation, énergie, carburants a/a', en: 'CPI ex food, energy & fuel y/y',
+    ...NZ('consumers-price-index', /^consumers-price-index-[a-z]+-\d{4}-quarter\.xlsx$/, 'SE9NS1450', { sheet: '3.03', backfill: true }), freq: 'Q', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.stats.govt.nz/indicators/consumers-price-index-cpi/', cite: 'Stats NZ (CC BY 4.0)' },
+  { key: 'NZD.unemp', currency: 'NZD', category: 'emploi', fr: 'Taux de chômage', en: 'Unemployment rate',
+    ...NZ('labour-market-statistics', /^household-labour-force-survey-[a-z]+-\d{4}-quarter\.xlsx$/, 'S1F3S', { backfill: true }), freq: 'Q', transform: 'level', unit: '%', good: -1,
+    url: 'https://www.stats.govt.nz/indicators/unemployment-rate/', cite: 'Stats NZ (CC BY 4.0)' },
+  { key: 'NZD.emp', currency: 'NZD', category: 'emploi', fr: 'Emploi (var.)', en: 'Employment (chg.)',
+    ...NZ('labour-market-statistics', /^household-labour-force-survey-[a-z]+-\d{4}-quarter\.xlsx$/, 'S1A3S', { backfill: true, calc: 'diff' }), freq: 'Q', transform: 'level', unit: 'k', good: 1,
+    url: 'https://www.stats.govt.nz/indicators/employment-rate/', cite: 'Stats NZ (CC BY 4.0)' },
+  { key: 'NZD.gdp_qoq', currency: 'NZD', category: 'croissance', fr: 'PIB t/t', en: 'GDP q/q',
+    ...NZ('gross-domestic-product', /^gross-domestic-product-[a-z]+-\d{4}-quarter\.csv$/, 'SNEQ.SG01RSC00B01'), freq: 'Q', transform: 'qoq', unit: '%', good: 1,
+    url: 'https://www.stats.govt.nz/topics/gross-domestic-product', cite: 'Stats NZ (CC BY 4.0)' },
+  { key: 'NZD.gdp_yoy', currency: 'NZD', category: 'croissance', fr: 'PIB a/a', en: 'GDP y/y',
+    ...NZ('gross-domestic-product', /^gross-domestic-product-[a-z]+-\d{4}-quarter\.csv$/, 'SNEQ.SG01RSC00B01'), freq: 'Q', transform: 'yoy', unit: '%', good: 1,
+    url: 'https://www.stats.govt.nz/topics/gross-domestic-product', cite: 'Stats NZ (CC BY 4.0)' },
+  { key: 'NZD.retail', currency: 'NZD', category: 'croissance', fr: 'Ventes au détail t/t (volume)', en: 'Retail sales q/q (volume)',
+    ...NZ('retail-trade-survey', /^retail-trade-survey-[a-z]+-\d{4}-quarter\.xlsx$/, 'SF91KS', { sheet: 'Table 4', backfill: true, calc: 'qoq' }), freq: 'Q', transform: 'level', unit: '%', good: 1,
+    url: 'https://www.stats.govt.nz/topics/retail-trade', cite: 'Stats NZ (CC BY 4.0)' },
 ];
 
 // Lignes « non disponibles » affichées pour être transparent sur les trous
@@ -187,6 +237,10 @@ export const MISSING = {
   CAD: { sentiment: { fr: 'Pas de source officielle mensuelle gratuite', en: 'No free official monthly source' } },
   AUD: { sentiment: { fr: 'Westpac, NAB : données sous licence payante', en: 'Westpac, NAB: paid licence' },
          croissance: { fr: 'Production industrielle : pas de série mensuelle (ABS)', en: 'Industrial production: no monthly series (ABS)' } },
+  CHF: { sentiment: { fr: 'Confiance des consommateurs (SECO) : reproduction soumise à autorisation écrite ; KOF, procure.ch : sous licence', en: 'Consumer sentiment (SECO): reproduction requires written consent; KOF, procure.ch: licensed' },
+         croissance: { fr: 'PIB trimestriel (SECO) : reproduction soumise à autorisation écrite', en: 'Quarterly GDP (SECO): reproduction requires written consent' } },
+  NZD: { sentiment: { fr: 'ANZ, Westpac, NZIER : données sous licence payante', en: 'ANZ, Westpac, NZIER: paid licence' },
+         croissance: { fr: 'Production industrielle : pas de série officielle mensuelle', en: 'Industrial production: no official monthly series' } },
 };
 
 // Code unique en base : la source + son code, + la variante calculée

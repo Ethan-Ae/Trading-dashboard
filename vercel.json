@@ -1,4 +1,7 @@
 {
+  "functions": {
+    "api/cron/macro.js": {"maxDuration": 300}
+  },
   "crons": [
     {"path": "/api/cron/cb-polymarket", "schedule": "7 * * * *"},
     {"path": "/api/cron/cb-rates", "schedule": "20 * * * *"},

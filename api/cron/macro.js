@@ -5,12 +5,18 @@
 //  « Authorization: Bearer <CRON_SECRET> ». Le compte admin peut aussi
 //  le déclencher à la main (bouton « ⚙️ Admin » de la page Macro par pays) ;
 //  ?force=1 ignore le créneau BLS (sans clé BLS : 25 requêtes / jour).
+//  Sources : BLS, BEA, Census, Fed, Eurostat, ONS, StatCan, ABS, OFS (CHF,
+//  fichiers Excel), Stats NZ (fichiers des publications, 10 s entre requêtes).
+//  L'état de chaque source est gardé dans app_settings (alerte admin si une
+//  source est en échec depuis plus de 3 h).
 //  Écrit uniquement par upsert, jamais de suppression.
 // ════════════════════════════════════════════════════════════════
 import { supabaseAdmin, isCronRequest, getUserFromReq, logFetch } from '../_lib/server.js';
 import { runMacro } from '../_lib/macro-jobs.js';
 
-export const config = { maxDuration: 60 };
+// Durée max : 300 s (plan Pro), aussi déclarée dans vercel.json. Une collecte
+// complète (8 devises, sources en parallèle) prend ~40 s ; Stats NZ est bornée à ~30 s.
+export const config = { maxDuration: 300 };
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');

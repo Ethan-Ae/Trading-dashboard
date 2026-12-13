@@ -16,3 +16,7 @@ backups/
 *.dump
 # Exception : les migrations (structure uniquement, aucune donnée) sont versionnées
 !migrations/*.sql
+
+# Clés locales de test (jamais versionnées)
+.env
+.env.*
