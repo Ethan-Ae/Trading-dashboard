@@ -373,3 +373,88 @@ body:not(.md-allowed) .topbar .nav-pill[data-mk-page="mk-macro"] { display: none
 .md-excl-why { font-style: italic; color: var(--text3); font-size: .74rem; }
 .md-nominal { font-size: .66rem; font-weight: 400; color: var(--text3); font-style: italic; margin-top: 2px; white-space: normal; }
 .md-cov { color: #ff9f0a; }
+
+/* ═══════ Marchés › Vue d'ensemble + Calendrier ═══════ */
+.ov-fresh { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+.ov-fresh-i { display: inline-flex; align-items: center; gap: 6px; }
+.ov-fresh-l { font-size: .72rem; color: var(--text3); text-transform: uppercase; letter-spacing: .04em; }
+.ov-fresh .mk-fresh { margin-top: 0; }
+.ov-fresh .mk-fresh:empty { display: none; }
+
+.ov-tv { min-width: 0; }
+.ov-ticker { min-height: 78px; margin-bottom: 14px; border: 1px solid var(--sep); border-radius: var(--r2); overflow: hidden; background: var(--bg1); }
+.ov-heat { height: 420px; }
+.ov-cal { height: 680px; }
+.ov-tv .tradingview-widget-container { height: 100%; width: 100%; }
+.ov-heat .tradingview-widget-container__widget,
+.ov-cal .tradingview-widget-container__widget { height: calc(100% - 32px); width: 100%; }
+/* Attribution TradingView : affichée telle que fournie par TradingView */
+.tradingview-widget-copyright { font-size: 13px !important; line-height: 32px !important; text-align: center !important; vertical-align: middle !important; font-family: -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif !important; color: #B2B5BE !important; }
+.tradingview-widget-copyright .blue-text { color: #2962FF !important; }
+.tradingview-widget-copyright a { text-decoration: none !important; }
+
+.ov-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.ov-card { background: var(--bg2); border: 1px solid var(--sep); border-radius: var(--r2); padding: 12px 14px; min-width: 0; }
+.ov-link { cursor: pointer; transition: border-color .15s, background .15s; }
+.ov-link:hover, .ov-link:focus-visible { border-color: rgba(255,159,10,.45); outline: none; }
+.ov-card-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: .78rem; font-weight: 700; color: var(--text2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 10px; }
+.ov-more { font-size: .72rem; font-weight: 600; color: var(--orange); text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.ov-foot { margin-top: 10px; font-size: .72rem; color: var(--text3); }
+.ov-state { font-size: .84rem; color: var(--text3); padding: 10px 0; }
+.ov-heat-card { margin-bottom: 14px; }
+.ov-cal-card { margin-top: 14px; }
+
+.ov-rows { display: flex; flex-direction: column; }
+.ov-row { display: grid; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--sep); font-size: .84rem; min-width: 0; }
+.ov-row:first-child { border-top: none; }
+.ov-cur { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-cur .cb-flag { margin-right: 2px; }
+.ov-cb-row { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "cur rate bias" "date date date"; row-gap: 3px; }
+.ov-rows.with-prob .ov-cb-row { grid-template-areas: "cur rate bias" "date prob prob"; }
+.ov-cb-row .ov-cur { grid-area: cur; } .ov-cb-row .ov-rate { grid-area: rate; } .ov-cb-row .ov-bias { grid-area: bias; text-align: right; }
+.ov-cb-row .ov-date { grid-area: date; font-size: .78rem; color: var(--text2); } .ov-cb-row .ov-prob { grid-area: prob; min-width: 0; }
+.ov-rate { text-align: right; }
+.ov-date { white-space: nowrap; }
+.ov-cot-row { grid-template-columns: 70px minmax(0, 1fr) minmax(90px, 1.2fr) auto; }
+.ov-ext { font-size: .74rem; font-weight: 700; white-space: nowrap; }
+.ov-ext.up { color: var(--green); }
+.ov-ext.down { color: var(--red); }
+.ov-md-row { grid-template-columns: 18px 64px 40px minmax(60px, 1fr) auto; padding: 5px 0; }
+.ov-md-row:hover { background: rgba(255,255,255,.03); }
+.ov-score { text-align: right; font-weight: 700; }
+.ov-delta { white-space: nowrap; font-size: .78rem; }
+.ov-rev { margin-top: 8px; font-size: .78rem; color: var(--text2); }
+.ov-table-wrap { overflow-x: auto; }
+.ov-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.ov-table th { font-size: .68rem; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: .04em; text-align: left; padding: 0 6px 6px; }
+.ov-table th.num, .ov-table td.num { text-align: right; }
+.ov-table td { padding: 6px; border-top: 1px solid var(--sep); white-space: nowrap; }
+.ov-table td.mc-name { white-space: normal; min-width: 150px; }
+.ov-table tbody tr:hover { background: rgba(255,255,255,.03); }
+
+.cal-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.cal-chip { background: var(--bg1); border: 1px solid var(--sep); border-radius: 10px; padding: 8px 10px; font-size: .8rem; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cal-chip.soon { border-color: rgba(255,159,10,.45); }
+.cal-chip-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-chip-b { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+@media (max-width: 900px) {
+  .ov-grid { grid-template-columns: minmax(0, 1fr); }
+  .cal-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .ov-rows.with-prob .ov-cb-row { grid-template-areas: "cur rate bias" "date date date" "prob prob prob"; }
+  .ov-cot-row { grid-template-columns: 64px minmax(0, 1fr) auto; }
+  .ov-cot-row > span:nth-child(3) { grid-column: 1 / -1; order: 4; }
+  .ov-md-row { grid-template-columns: 18px 60px 40px minmax(0, 1fr); }
+  .ov-md-row .ov-bar { display: none; }
+  .ov-md-row .ov-delta { white-space: normal; text-align: right; }
+  .ov-heat { height: 360px; }
+  .ov-cal { height: 560px; }
+}
+.tvp-modal { max-width: 560px; }
+.tvp-body { font-size: .86rem; line-height: 1.55; color: var(--text2); }
+.tvp-body p { margin: 0 0 10px; }
+.tvp-body b { color: var(--text); }
+.tvp-body a { color: var(--orange); }
+.ov-fresh-i:has(.mk-fresh:empty) { display: none; }

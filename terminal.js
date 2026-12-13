@@ -109,6 +109,20 @@
             '<button type="button" class="btn-ghost cb-edit-btn" id="md-admin-btn" style="display:none" data-fr="⚙️ Admin" data-en="⚙️ Admin"></button>' +
           '</div>' +
           '<div id="md-body"></div>';
+      } else if(p.id === 'mk-overview'){
+        page.innerHTML =
+          '<div class="mk-head"><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div>' +
+            '<div class="ov-fresh" id="ov-fresh"></div></div>' +
+          '<div class="ov-tv ov-ticker" id="ov-ticker"></div>' +
+          '<div class="ov-grid" id="ov-grid"></div>' +
+          '<div class="ov-card ov-heat-card"><div class="ov-card-h"><span data-fr="Forex — carte de chaleur" data-en="Forex heat map"></span></div>' +
+            '<div class="ov-tv ov-heat" id="ov-heat"></div></div>';
+      } else if(p.id === 'mk-calendar'){
+        page.innerHTML =
+          '<div class="mk-head"><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div>' +
+            '<div class="mk-sub" data-fr="Publications économiques des 8 économies suivies, importance moyenne et haute." data-en="Economic releases for the 8 tracked economies, medium and high importance."></div></div>' +
+          '<div id="cal-cb"></div>' +
+          '<div class="ov-card ov-cal-card"><div class="ov-tv ov-cal" id="cal-tv"></div></div>';
       } else if(p.id === 'mk-country'){
         page.innerHTML =
           '<div class="mk-head mk-head-row">' +
@@ -141,6 +155,8 @@
     if(window.cotRender) window.cotRender();
     if(window.mcRender) window.mcRender();
     if(window.mdRender) window.mdRender();
+    if(window.ovRender) window.ovRender();
+    if(window.calRender) window.calRender();
     if(window.freshRender) window.freshRender();
     if(window.adminAlertsRender) window.adminAlertsRender();
   }
@@ -172,6 +188,8 @@
     if(page === 'mk-cot' && window.cotOnShow) window.cotOnShow();
     if(page === 'mk-country' && window.mcOnShow) window.mcOnShow();
     if(page === 'mk-macro' && window.mdOnShow) window.mdOnShow();
+    if(page === 'mk-overview' && window.ovOnShow) window.ovOnShow();
+    if(page === 'mk-calendar' && window.calOnShow) window.calOnShow();
     if(window.freshRefresh) window.freshRefresh();
     if(space !== currentSpace){
       currentSpace = space;
@@ -571,6 +589,7 @@
     } finally {
       loading = false;
       render();
+      try { document.dispatchEvent(new CustomEvent('mk:data')); } catch(e){}
     }
   }
 
@@ -805,6 +824,25 @@
     });
   } catch(e){}
 
+  // Lecture seule pour la Vue d'ensemble et le Calendrier : prochaine réunion
+  // de chaque banque (mêmes règles que le tableau : biais, probabilités si autorisées)
+  function summary(){
+    if(!getUser()) return { ready: false, items: [] };
+    if(loadError) return { ready: true, error: true, items: [] };
+    if(rows === null) return { ready: false, items: [] };
+    var items = rows.map(function(r){
+      var nm = nextMeeting(r.currency, r), n = daysUntil(nm);
+      var p = probsAllowed ? probFor(r.currency, nm) : null;
+      var bias = (r.manual_override && r.bias) ? biasPill(r.bias, false) : ((p && p.bias) ? biasPill(p.bias, true) : biasPill(r.bias, false));
+      var m = META[r.currency] || {};
+      return { cur: r.currency, flag: m.flag || '', bank: bankName(r.currency, r.bank), rate: fmtRate(r), date: nm, dateTxt: fmtDate(nm),
+        n: n, countdown: fmtCountdown(nm), biasHtml: bias, probHtml: p ? probCell(p) : '' };
+    }).filter(function(x){ return x.date && x.n !== null && x.n >= 0; })
+      .sort(function(a, b){ return (a.n - b.n) || a.cur.localeCompare(b.cur); });
+    return { ready: true, items: items, probsAllowed: probsAllowed, isPublic: isPublic };
+  }
+  window.cbSummary = summary;
+  window.cbEnsure = function(){ if(getUser() && (rows === null || loadError) && !loading) load(); };
   window.cbOnShow = onShow;
   window.cbRender = render;
   window.cbSelect = select;
@@ -1086,6 +1124,7 @@
     } finally {
       loading = false;
       render();
+      try { document.dispatchEvent(new CustomEvent('mk:data')); } catch(e){}
     }
   }
 
@@ -1218,6 +1257,28 @@
     });
   } catch(e){}
 
+  // Lecture seule pour la Vue d'ensemble : devises en positionnement extrême
+  // (indice COT 3 ans ≤ 10 ou ≥ 90, Legacy ou leveraged funds) au dernier rapport
+  function extremes(){
+    if(!getUser()) return { ready: false, list: [] };
+    if(loadError) return { ready: true, error: true, list: [] };
+    if(!data) return { ready: false, list: [] };
+    var list = [], last = null;
+    CURS.forEach(function(c){
+      var s = data[c.cur]; if(!s || !s.length) return;
+      var d = s[s.length - 1].report_date; if(!last || d > last) last = d;
+      [['net', 'Legacy'], ['lev_net', 'Leveraged funds']].forEach(function(k){
+        if(k[0] === 'lev_net' && !hasTff) return;
+        var idx = cotIndex(s, k[0]), v = idx[idx.length - 1];
+        if(v === null || v === undefined) return;
+        if(v <= 10 || v >= 90) list.push({ cur: c.cur, flag: c.flag, cat: k[1], idx: v, idxHtml: idxCell(v) });
+      });
+    });
+    list.sort(function(a, b){ return Math.abs(b.idx - 50) - Math.abs(a.idx - 50); });
+    return { ready: true, list: list, date: last, dateTxt: last ? fmtDate(last) : '' };
+  }
+  window.cotExtremes = extremes;
+  window.cotEnsure = function(){ if(getUser() && (!data || loadError) && !loading) load(); };
   window.cotOnShow = onShow;
   window.cotRender = render;
   window.cotSelect = select;
@@ -1584,6 +1645,20 @@
     });
   } catch(e){}
 
+  // Lecture seule pour la Vue d'ensemble : valeur, précédente et flèche (mêmes règles que le tableau)
+  function rowParts(s, last, prev){
+    var unit = s.unit || '%';
+    var signed = unit === 'k' || (s.transform && s.transform !== 'level') || /\b(a\/a|t\/t)\b/.test(s.name || '');
+    var rnd = function(v){ return unit === 'k' ? Math.round(Number(v)) : Math.round(Number(v) * 10) / 10; };
+    var dir = (last && prev) ? (rnd(last.value) > rnd(prev.value) ? 1 : (rnd(last.value) < rnd(prev.value) ? -1 : 0)) : 0;
+    var good = Number(s.good) || 0;
+    return { val: fmtVal(last.value, unit, signed), prev: prev ? fmtVal(prev.value, unit, signed) : '—',
+      tone: !dir ? 'flat' : (good === 0 ? 'neutral' : (dir * good > 0 ? 'pos' : 'neg')),
+      arrow: prev ? (dir > 0 ? '▲' : (dir < 0 ? '▼' : '＝')) : '', period: fmtPeriod(last.period_date, s.frequency),
+      flag: (CURS.filter(function(c){ return c.cur === s.currency; })[0] || {}).flag || '' };
+  }
+  window.mcRowParts = rowParts;
+  window.mcSelect = select;
   window.mcOnShow = onShow;
   window.mcRender = render;
   window.mcReload = function(){ errors[cur] = null; load(cur, true); };
@@ -1683,6 +1758,7 @@
       if(ov) ov.click();
     }
     render();
+    try { document.dispatchEvent(new CustomEvent('mk:data')); } catch(e){}
   }
 
   // ── Lecture (serveur) ──────────────────────────────────────────────────────
@@ -1711,6 +1787,7 @@
     } finally {
       loading = false;
       render();
+      try { document.dispatchEvent(new CustomEvent('mk:data')); } catch(e){}
     }
   }
 
@@ -2220,6 +2297,26 @@
     });
   } catch(e){}
 
+  // Lecture seule pour la Vue d'ensemble — uniquement si le serveur a donné l'accès
+  function summary(){
+    if(allowed !== true) return { allowed: allowed };
+    if(loadError) return { allowed: true, ready: true, error: true, list: [] };
+    if(!data) return { allowed: true, ready: false, list: [] };
+    var list = CURS.map(function(m){ return m.cur; }).filter(function(c){ return data.last[c]; }).map(function(c){
+      var t = Number(data.last[c].now.total);
+      return { cur: c, flag: META[c].flag, total: t, rev: reversal(c), date: data.last[c].now.score_date,
+        scoreHtml: '<span class="md-score ' + tone(t, 5) + '">' + fmtScore(t, true) + '</span>', barHtml: scoreBar(t), deltaHtml: deltaHtml(c, false) };
+    }).sort(function(a, b){ return b.total - a.total; });
+    return { allowed: true, ready: true, list: list, dateTxt: list[0] ? fmtDate(list[0].date) : '' };
+  }
+  window.mdSummary = summary;
+  // Vérifie d'abord l'accès (?check=1) ; les scores ne sont lus que si le serveur l'autorise
+  window.mdEnsure = async function(){
+    if(!getUser()) return;
+    if(allowed === null) await checkAccess(false);
+    if(allowed === true) load(!!loadError);
+  };
+  window.mdSelect = function(c){ if(data && data.last[c]){ selected = null; select(c); } };
   window.mdOnShow = onShow;
   window.mdRender = render;
   window.mdReload = function(){ loadError = null; load(true); };
@@ -2428,4 +2525,367 @@
 
   window.adminAlertsLoad = function(){ render(); load(); };
   window.adminAlertsRender = render;
+})();
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  MARCHÉS › VUE D'ENSEMBLE + CALENDRIER
+//  Réutilise les modules existants (lecture seule) : cbSummary, cotExtremes,
+//  mdSummary (uniquement si le serveur donne l'accès), mcRowParts.
+//  Publications macro des 7 derniers jours : macro_series + macro_observations
+//  (RLS : utilisateurs connectés). Aucune écriture.
+//  Widgets TradingView : chargés uniquement quand leur page est affichée,
+//  attribution conservée telle que fournie par TradingView.
+// ═════════════════════════════════════════════════════════════════════════════
+(function(){
+  'use strict';
+
+  var TV_BASE = 'https://s3.tradingview.com/external-embedding/embed-widget-';
+  var CURRENCIES = ['EUR', 'USD', 'JPY', 'GBP', 'CHF', 'AUD', 'CAD', 'NZD'];
+  // Ticker Tape — symboles retenus après test d'affichage dans le widget gratuit :
+  // TVC:DXY et SP:SPX sont refusés hors de TradingView → CFD Capital.com (DXY) et FOREX.com (S&P 500)
+  var TICKER = [
+    { proName: 'FX:EURUSD', title: 'EUR/USD' }, { proName: 'FX:GBPUSD', title: 'GBP/USD' },
+    { proName: 'FX:USDJPY', title: 'USD/JPY' }, { proName: 'FX:USDCHF', title: 'USD/CHF' },
+    { proName: 'FX:AUDUSD', title: 'AUD/USD' }, { proName: 'FX:NZDUSD', title: 'NZD/USD' },
+    { proName: 'FX:USDCAD', title: 'USD/CAD' }, { proName: 'OANDA:XAUUSD', title: 'XAU/USD' },
+    { proName: 'CAPITALCOM:DXY', title: 'DXY' }, { proName: 'FOREXCOM:SPXUSD', title: 'S&P 500' }
+  ];
+  var MACRO_DAYS = 7, MACRO_MAX = 12;
+
+  var macro = null, macroErr = false, macroLoading = false, macroAt = 0;
+
+  function lbl(fr, en){ return (typeof L === 'function') ? L(fr, en) : fr; }
+  function isEn(){ return lbl('fr', 'en') === 'en'; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function getSb(){ try { return (typeof sb !== 'undefined') ? sb : null; } catch(e){ return null; } }
+  function getUser(){ try { return (typeof currentUser !== 'undefined') ? currentUser : null; } catch(e){ return null; } }
+  function locale(){ return lbl('fr-FR', 'en-US'); }
+  function isActive(id){ var p = document.getElementById(id); return !!(p && p.classList.contains('active')); }
+  function fmtDay(iso){ var t = Date.parse(iso); return t ? new Date(t).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) : '—'; }
+
+  function go(page){
+    var btn = document.querySelector('.topbar .nav-pill[data-mk-page="' + page + '"]');
+    if(typeof showPage === 'function' && document.getElementById('page-' + page)) showPage(page, btn);
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch(e){}
+  }
+
+  // ── Widgets TradingView ────────────────────────────────────────────────────
+  // Un widget = conteneur + script officiel (asynchrone) + attribution d'origine.
+  // Recréé seulement si la langue change ; jamais chargé tant que la page est masquée.
+  function mountTv(host, name, cfg){
+    if(!host || !getUser()) return;            // jamais pour un visiteur non connecté
+    var lang = isEn() ? 'en' : 'fr';
+    var key = name + '|' + lang;
+    if(host.getAttribute('data-tv') === key) return;
+    host.setAttribute('data-tv', key);
+    host.innerHTML = '';
+    var box = document.createElement('div');
+    box.className = 'tradingview-widget-container';
+    var w = document.createElement('div');
+    w.className = 'tradingview-widget-container__widget';
+    box.appendChild(w);
+    var cr = document.createElement('div');
+    cr.className = 'tradingview-widget-copyright';
+    cr.innerHTML = lang === 'fr'
+      ? '<a href="https://fr.tradingview.com/" rel="noopener nofollow" target="_blank"><span class="blue-text">Suivre tous les marchés sur TradingView</span></a>'
+      : '<a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank"><span class="blue-text">Track all markets on TradingView</span></a>';
+    box.appendChild(cr);
+    var sc = document.createElement('script');
+    sc.type = 'text/javascript';
+    sc.async = true;
+    sc.src = TV_BASE + name + '.js';
+    sc.text = JSON.stringify(Object.assign({ colorTheme: 'dark', isTransparent: true, locale: lang }, cfg));
+    box.appendChild(sc);
+    host.appendChild(box);
+  }
+  // Déconnexion : les widgets sont retirés (plus aucun cadre TradingView chargé)
+  function unmountTv(){
+    ['ov-ticker', 'ov-heat', 'cal-tv'].forEach(function(id){ var h = document.getElementById(id); if(h){ h.innerHTML = ''; h.removeAttribute('data-tv'); } });
+  }
+  function tvTicker(){
+    mountTv(document.getElementById('ov-ticker'), 'ticker-tape', { symbols: TICKER, showSymbolLogo: true, displayMode: 'adaptive' });
+  }
+  function tvHeat(){
+    mountTv(document.getElementById('ov-heat'), 'forex-heat-map', { width: '100%', height: '100%', currencies: CURRENCIES });
+  }
+  function tvCalendar(){
+    mountTv(document.getElementById('cal-tv'), 'events', { width: '100%', height: '100%',
+      importanceFilter: '0,1', countryFilter: 'us,eu,gb,jp,ch,ca,au,nz' });
+  }
+
+  // ── Publications macro des 7 derniers jours ────────────────────────────────
+  async function loadMacro(force){
+    var client = getSb();
+    if(!client || !getUser() || macroLoading) return;
+    if(macro && !force && Date.now() - macroAt < 10 * 60000) return;
+    macroLoading = true; macroErr = false;
+    try {
+      var since = new Date(Date.now() - MACRO_DAYS * 86400000).toISOString();
+      var r = await client.from('macro_observations').select('series_id, period_date')
+        .or('released_at.gte.' + since + ',and(released_at.is.null,first_seen_at.gte.' + since + ')')
+        .order('period_date', { ascending: false }).limit(1000);
+      if(r.error) throw r.error;
+      var cand = {};
+      (r.data || []).forEach(function(o){ if(!cand[o.series_id] || o.period_date > cand[o.series_id]) cand[o.series_id] = o.period_date; });
+      var ids = Object.keys(cand).map(Number);
+      var out = [];
+      if(ids.length){
+        var sr = await client.from('macro_series').select('id, series_key, currency, name, name_en, frequency, unit, good, transform, active').in('id', ids);
+        if(sr.error) throw sr.error;
+        var series = {};
+        (sr.data || []).forEach(function(x){ if(x.active !== false && !/_old$/.test(x.series_key || '')) series[x.id] = x; });
+        var keep = ids.filter(function(id){ return series[id]; });
+        if(keep.length){
+          var minP = keep.map(function(id){ return cand[id]; }).sort()[0];
+          var from = String(Number(minP.slice(0, 4)) - 2) + minP.slice(4);
+          var or = await client.from('macro_observations').select('series_id, period_date, value, released_at, first_seen_at')
+            .in('series_id', keep).gte('period_date', from)
+            .order('series_id', { ascending: true }).order('period_date', { ascending: true }).limit(5000);
+          if(or.error) throw or.error;
+          var by = {};
+          (or.data || []).forEach(function(o){ if(o.value !== null && o.value !== undefined) (by[o.series_id] = by[o.series_id] || []).push(o); });
+          keep.forEach(function(id){
+            var pts = by[id] || [], last = pts[pts.length - 1];
+            if(!last) return;
+            var pub = last.released_at || last.first_seen_at;
+            if(!pub || Date.parse(pub) < Date.parse(since)) return;     // la dernière valeur n'est pas récente
+            out.push({ s: series[id], last: last, prev: pts[pts.length - 2] || null, pub: pub });
+          });
+        }
+      }
+      out.sort(function(a, b){ return Date.parse(b.pub) - Date.parse(a.pub); });
+      macro = out; macroAt = Date.now();
+    } catch(e){
+      console.error('[Vue d’ensemble] macro', e);
+      macroErr = true;
+    } finally {
+      macroLoading = false;
+      render();
+    }
+  }
+
+  // ── Blocs ──────────────────────────────────────────────────────────────────
+  function card(id, page, title, body, foot){
+    return '<div class="ov-card ov-link" data-ov-go="' + page + '" tabindex="0" role="link" id="' + id + '">' +
+      '<div class="ov-card-h"><span>' + title + '</span><span class="ov-more">' + lbl('Voir', 'Open') + ' →</span></div>' +
+      body + (foot ? '<div class="ov-foot">' + foot + '</div>' : '') + '</div>';
+  }
+  function state(txt){ return '<div class="ov-state">' + txt + '</div>'; }
+  var LOADING = function(){ return state(lbl('Chargement…', 'Loading…')); };
+  var FAILED = function(){ return state(lbl('Données indisponibles pour le moment.', 'Data unavailable right now.')); };
+
+  function meetingRow(x, withProb){
+    var soon = x.n <= 7 ? ' soon' : '';
+    return '<div class="ov-row ov-cb-row">' +
+      '<span class="ov-cur"><span class="cb-flag">' + x.flag + '</span><b>' + esc(x.cur) + '</b> <span class="cb-muted">' + esc(x.bank) + '</span></span>' +
+      '<span class="mono ov-rate">' + esc(x.rate) + '</span>' +
+      '<span class="ov-date"><span class="mono">' + esc(x.dateTxt) + '</span> <span class="cb-count' + soon + '">' + esc(x.countdown) + '</span></span>' +
+      '<span class="ov-bias">' + x.biasHtml + '</span>' +
+      (withProb ? '<span class="ov-prob">' + (x.probHtml || '<span class="cb-muted">—</span>') + '</span>' : '') +
+    '</div>';
+  }
+
+  function cbBlock(){
+    var d = window.cbSummary ? window.cbSummary() : { ready: false, items: [] };
+    var body;
+    if(!d.ready) body = LOADING();
+    else if(d.error) body = FAILED();
+    else if(!d.items.length) body = state(lbl('Aucune réunion à venir connue.', 'No known upcoming meeting.'));
+    else body = '<div class="ov-rows' + (d.probsAllowed ? ' with-prob' : '') + '">' + d.items.slice(0, 3).map(function(x){ return meetingRow(x, d.probsAllowed); }).join('') + '</div>';
+    var foot = d.probsAllowed ? lbl('Probabilités Polymarket (baisse · pause · hausse)', 'Polymarket odds (cut · hold · hike)') + (d.isPublic ? '' : ' · <b>' + lbl('visibles uniquement par toi', 'visible to you only') + '</b>') : '';
+    return card('ov-cb', 'mk-cb', lbl('Banques centrales — prochaines réunions', 'Central banks — next meetings'), body, foot);
+  }
+
+  function cotBlock(){
+    var d = window.cotExtremes ? window.cotExtremes() : { ready: false, list: [] };
+    var body;
+    if(!d.ready) body = LOADING();
+    else if(d.error) body = FAILED();
+    else if(!d.list.length) body = state(lbl('Aucun positionnement extrême cette semaine.', 'No extreme positioning this week.'));
+    else body = '<div class="ov-rows">' + d.list.map(function(x){
+      var hi = x.idx >= 90;
+      return '<div class="ov-row ov-cot-row"><span class="ov-cur"><span class="cb-flag">' + x.flag + '</span><b>' + esc(x.cur) + '</b></span>' +
+        '<span class="cb-muted">' + esc(x.cat) + '</span><span>' + x.idxHtml + '</span>' +
+        '<span class="ov-ext ' + (hi ? 'up' : 'down') + '">' + (hi ? lbl('Extrême acheteur', 'Extreme long') : lbl('Extrême vendeur', 'Extreme short')) + '</span></div>';
+    }).join('') + '</div>';
+    var foot = d.dateTxt ? lbl('Indice COT 3 ans ≤ 10 ou ≥ 90 · positions au ', '3-year COT index ≤ 10 or ≥ 90 · positions as of ') + '<span class="mono">' + esc(d.dateTxt) + '</span>' : '';
+    return card('ov-cot', 'mk-cot', lbl('COT — positionnements extrêmes', 'COT — extreme positioning'), body, foot);
+  }
+
+  function mdBlock(){
+    var d = window.mdSummary ? window.mdSummary() : { allowed: null };
+    if(d.allowed !== true) return '';                         // pas d'accès : le bloc n'existe pas
+    var body;
+    if(!d.ready) body = LOADING();
+    else if(d.error) body = FAILED();
+    else if(!d.list.length) body = state(lbl('Pas encore de score.', 'No scores yet.'));
+    else {
+      body = '<div class="ov-rows">' + d.list.map(function(x, i){
+        return '<div class="ov-row ov-md-row" data-ov-md="' + x.cur + '"><span class="cb-muted mono ov-rank">' + (i + 1) + '</span>' +
+          '<span class="ov-cur"><span class="cb-flag">' + x.flag + '</span><b>' + x.cur + '</b></span>' +
+          '<span class="mono ov-score">' + x.scoreHtml + '</span><span class="ov-bar">' + x.barHtml + '</span><span class="ov-delta">' + x.deltaHtml + '</span></div>';
+      }).join('') + '</div>';
+      var rev = d.list.filter(function(x){ return x.rev; });
+      body += '<div class="ov-rev">' + (rev.length
+        ? lbl('Retournements du mois : ', 'Turns this month: ') + rev.map(function(x){ return x.flag + ' ' + x.cur + ' ' + (x.rev > 0 ? '↑' : '↓'); }).join(' · ')
+        : lbl('Aucun retournement ce mois-ci.', 'No turn this month.')) + '</div>';
+    }
+    return card('ov-md', 'mk-macro', lbl('Dynamique macro', 'Macro dynamics'), body, d.dateTxt ? lbl('Scores au ', 'Scores as of ') + '<span class="mono">' + esc(d.dateTxt) + '</span>' : '');
+  }
+
+  function macroBlock(){
+    var body;
+    if(macroErr) body = FAILED();
+    else if(!macro) body = LOADING();
+    else if(!macro.length) body = state(lbl('Aucune publication ces 7 derniers jours.', 'No release in the last 7 days.'));
+    else if(!window.mcRowParts) body = FAILED();
+    else {
+      body = '<div class="ov-table-wrap"><table class="ov-table"><thead><tr><th>' + lbl('Série', 'Series') + '</th><th class="num">' + lbl('Valeur', 'Value') + '</th>' +
+        '<th class="num">' + lbl('Préc.', 'Prev.') + '</th><th></th><th>' + lbl('Publiée', 'Released') + '</th></tr></thead><tbody>' +
+        macro.slice(0, MACRO_MAX).map(function(x){
+          var p = window.mcRowParts(x.s, x.last, x.prev);
+          return '<tr data-ov-mc="' + esc(x.s.currency) + '"><td class="mc-name"><span class="cb-flag">' + p.flag + '</span>' + esc(lbl(x.s.name, x.s.name_en || x.s.name)) +
+            ' <span class="cb-muted">· ' + esc(p.period) + '</span></td>' +
+            '<td class="num mono mc-last">' + p.val + '</td><td class="num mono cb-muted">' + p.prev + '</td>' +
+            '<td class="mc-trend ' + p.tone + '">' + p.arrow + '</td><td class="mono cb-muted">' + esc(fmtDay(x.pub)) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    var foot = macro && macro.length > MACRO_MAX ? lbl('+ ' + (macro.length - MACRO_MAX) + ' autres publications', '+ ' + (macro.length - MACRO_MAX) + ' more releases') : '';
+    return card('ov-mc', 'mk-country', lbl('Macro — publications des 7 derniers jours', 'Macro — releases in the last 7 days'), body, foot);
+  }
+
+  function freshHtml(){
+    var md = window.mdSummary ? window.mdSummary() : {};
+    var items = [['cb-rates', 'Taux', 'Rates'], ['cot', 'COT', 'COT'], ['macro', 'Macro', 'Macro']];
+    if(md.allowed === true) items.push(['macro-scores', 'Scores', 'Scores']);
+    return items.map(function(x){
+      return '<span class="ov-fresh-i"><span class="ov-fresh-l">' + lbl(x[1], x[2]) + '</span><span class="mk-fresh" data-fresh-job="' + x[0] + '"></span></span>';
+    }).join('');
+  }
+
+  function render(){
+    var grid = document.getElementById('ov-grid');
+    if(!grid) return;
+    if(!getUser()){ grid.innerHTML = state(lbl('Connecte-toi pour voir les données.', 'Log in to see the data.')); return; }
+    var fr = document.getElementById('ov-fresh');
+    if(fr){
+      var fh = freshHtml();
+      if(fr.getAttribute('data-k') !== fh){ fr.innerHTML = fh; fr.setAttribute('data-k', fh); if(window.freshRefresh) window.freshRefresh(); }
+    }
+    grid.innerHTML = cbBlock() + cotBlock() + mdBlock() + macroBlock();
+    if(isActive('page-mk-overview')){ tvTicker(); tvHeat(); }
+  }
+
+  function onShow(){
+    if(window.cbEnsure) window.cbEnsure();
+    if(window.cotEnsure) window.cotEnsure();
+    if(window.mdEnsure) window.mdEnsure();
+    loadMacro(false);
+    render();
+    tvTicker(); tvHeat();
+  }
+
+  // ── Calendrier ─────────────────────────────────────────────────────────────
+  function calRender(){
+    var box = document.getElementById('cal-cb');
+    if(!box) return;
+    var d = window.cbSummary ? window.cbSummary() : { ready: false, items: [] };
+    var body;
+    if(!getUser()) body = state(lbl('Connecte-toi pour voir les réunions.', 'Log in to see the meetings.'));
+    else if(!d.ready) body = LOADING();
+    else if(d.error) body = FAILED();
+    else if(!d.items.length) body = state(lbl('Aucune réunion à venir connue.', 'No known upcoming meeting.'));
+    else body = '<div class="cal-chips">' + d.items.map(function(x){
+      return '<div class="cal-chip' + (x.n <= 7 ? ' soon' : '') + '"><div class="cal-chip-t"><span class="cb-flag">' + x.flag + '</span><b>' + esc(x.bank) + '</b> <span class="cb-muted">' + esc(x.cur) + '</span></div>' +
+        '<div class="mono">' + esc(x.dateTxt) + ' <span class="cb-count' + (x.n <= 7 ? ' soon' : '') + '">' + esc(x.countdown) + '</span></div>' +
+        '<div class="cal-chip-b"><span class="mono">' + esc(x.rate) + '</span> ' + x.biasHtml + '</div></div>';
+    }).join('') + '</div>';
+    box.innerHTML = '<div class="ov-card ov-link" data-ov-go="mk-cb" tabindex="0" role="link"><div class="ov-card-h"><span>' +
+      lbl('Prochaines réunions des banques centrales', 'Upcoming central bank meetings') + '</span><span class="ov-more">' + lbl('Voir', 'Open') + ' →</span></div>' + body + '</div>';
+    if(isActive('page-mk-calendar')) tvCalendar();
+  }
+  function calOnShow(){
+    if(window.cbEnsure) window.cbEnsure();
+    calRender();
+    tvCalendar();
+  }
+
+  // ── Événements ─────────────────────────────────────────────────────────────
+  document.addEventListener('mk:data', function(){
+    if(isActive('page-mk-overview')) render();
+    if(isActive('page-mk-calendar')) calRender();
+  });
+  function activate(t){
+    if(!t || !t.closest) return false;
+    if(t.closest('a, button, .tradingview-widget-container')) return false;
+    var md = t.closest('[data-ov-md]');
+    if(md){ var c = md.getAttribute('data-ov-md'); go('mk-macro'); setTimeout(function(){ if(window.mdSelect) window.mdSelect(c); }, 0); return true; }
+    var mc = t.closest('[data-ov-mc]');
+    if(mc){ var m = mc.getAttribute('data-ov-mc'); go('mk-country'); if(window.mcSelect) window.mcSelect(m); return true; }
+    var g = t.closest('[data-ov-go]');
+    if(g){ go(g.getAttribute('data-ov-go')); return true; }
+    return false;
+  }
+  document.addEventListener('click', function(e){
+    if(!e.target || !e.target.closest || !e.target.closest('#page-mk-overview, #page-mk-calendar')) return;
+    activate(e.target);
+  });
+  document.addEventListener('keydown', function(e){
+    if((e.key === 'Enter' || e.key === ' ') && e.target && e.target.matches && e.target.matches('.ov-link')){ e.preventDefault(); activate(e.target); }
+  });
+
+  try {
+    var client = getSb();
+    if(client) client.auth.onAuthStateChange(function(event){
+      setTimeout(function(){
+        if(event === 'SIGNED_OUT'){ macro = null; macroErr = false; unmountTv(); render(); calRender(); return; }
+        if(event === 'TOKEN_REFRESHED') return;
+        if(typeof currentPage !== 'undefined' && currentPage === 'mk-overview') onShow();
+        if(typeof currentPage !== 'undefined' && currentPage === 'mk-calendar') calOnShow();
+      }, 0);
+    });
+  } catch(e){}
+
+  // ── Confidentialité : widgets TradingView (lien dans les pieds de page) ───
+  function privacyHtml(){
+    var fr = !isEn(), base = fr ? 'https://fr.tradingview.com/' : 'https://www.tradingview.com/';
+    var link = function(path, txt){ return '<a href="' + base + path + '" target="_blank" rel="noopener noreferrer">' + txt + '</a>'; };
+    return fr
+      ? '<p>Les pages <b>Vue d’ensemble</b> et <b>Calendrier</b> de l’espace Marchés affichent des widgets fournis par <b>TradingView, Inc.</b> (bandeau de cotations, carte de chaleur du forex, calendrier économique).</p>' +
+        '<p>Ces widgets sont des cadres chargés directement depuis les serveurs de TradingView. Quand ils s’affichent, ton navigateur se connecte à TradingView, qui reçoit les informations techniques habituelles (adresse IP, type de navigateur, page d’origine) et <b>peut déposer ou lire ses propres cookies, y compris des cookies tiers</b>.</p>' +
+        '<p>Les widgets ne se chargent que lorsque tu ouvres ces pages. OneRtrade ne transmet à TradingView aucune donnée de ton compte ni de ton journal de trading : seuls la liste des instruments affichés et la langue sont envoyés.</p>' +
+        '<p>Ces données sont traitées par TradingView selon sa ' + link('privacy-policy/', 'politique de confidentialité') + ' et sa ' + link('cookies-policy/', 'politique en matière de cookies') + '. Tu peux bloquer les cookies tiers dans les réglages de ton navigateur ; les widgets peuvent alors ne pas s’afficher correctement.</p>'
+      : '<p>The <b>Overview</b> and <b>Calendar</b> pages of the Markets space display widgets provided by <b>TradingView, Inc.</b> (ticker tape, forex heat map, economic calendar).</p>' +
+        '<p>These widgets are frames loaded directly from TradingView’s servers. When they are displayed, your browser connects to TradingView, which receives the usual technical information (IP address, browser type, referring page) and <b>may set or read its own cookies, including third-party cookies</b>.</p>' +
+        '<p>The widgets only load when you open those pages. OneRtrade does not send TradingView any data from your account or your trading journal: only the list of displayed instruments and the language are sent.</p>' +
+        '<p>This data is processed by TradingView under its ' + link('privacy-policy/', 'privacy policy') + ' and ' + link('cookies-policy/', 'cookie policy') + '. You can block third-party cookies in your browser settings; the widgets may then not display correctly.</p>';
+  }
+  function openPrivacy(){
+    var ov = document.getElementById('tvPrivacyModal');
+    if(!ov){
+      ov = document.createElement('div');
+      ov.className = 'modal-overlay';
+      ov.id = 'tvPrivacyModal';
+      ov.innerHTML = '<div class="modal tvp-modal" role="dialog" aria-modal="true"><div class="modal-title" id="tvp-title"></div><div class="tvp-body" id="tvp-body"></div>' +
+        '<div class="form-actions"><button type="button" class="btn-ghost" id="tvp-close"></button></div></div>';
+      ov.addEventListener('click', function(e){ if(e.target === ov || (e.target && e.target.id === 'tvp-close')) ov.classList.remove('open'); });
+      document.addEventListener('keydown', function(e){ if(e.key === 'Escape') ov.classList.remove('open'); });
+      document.body.appendChild(ov);
+    }
+    document.getElementById('tvp-title').textContent = lbl('Confidentialité — widgets TradingView', 'Privacy — TradingView widgets');
+    document.getElementById('tvp-body').innerHTML = privacyHtml();
+    document.getElementById('tvp-close').textContent = lbl('Fermer', 'Close');
+    ov.classList.add('open');
+  }
+  function footerLinks(){
+    document.querySelectorAll('[data-tvp-link]').forEach(function(a){ a.textContent = lbl('Confidentialité · widgets TradingView', 'Privacy · TradingView widgets'); });
+  }
+  footerLinks();
+  try { new MutationObserver(footerLinks).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); } catch(e){}
+
+  window.openTvPrivacy = function(e){ if(e && e.preventDefault) e.preventDefault(); openPrivacy(); };
+  window.ovOnShow = onShow;
+  window.ovRender = render;
+  window.calOnShow = calOnShow;
+  window.calRender = calRender;
 })();
