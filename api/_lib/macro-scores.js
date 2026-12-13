@@ -1,0 +1,231 @@
+// ════════════════════════════════════════════════════════════════
+//  « Dynamique macro » — scores par devise (−100 … +100)
+//  Lecture : macro_series + macro_observations (valeurs affichées de
+//  « Macro par pays » : a/a, t/t, niveaux…). Écriture : macro_scores, par
+//  upsert (currency, score_date), jamais de suppression. Table CALCULÉE :
+//  recalculée entièrement après chaque collecte macro.
+//
+//  Méthode, pour chaque série (sur SES propres publications : une série
+//  trimestrielle n'avance que lorsqu'un nouveau trimestre est publié, elle
+//  n'est jamais rééchantillonnée en mensuel) :
+//   1. variation = dernière valeur − moyenne des 3 valeurs précédentes ;
+//   2. z = variation / écart-type des variations des 3 dernières années,
+//      borné à [−3, +3] ;
+//   3. signe inversé si « plus haut = moins bien » (chômage : good = −1) ;
+//  puis moyenne des z par catégorie, et moyenne pondérée des catégories
+//  (WEIGHTS) ramenée de −100 à +100 (z = ±3 ↔ ±100). Une catégorie sans
+//  série voit son poids réparti au prorata sur les autres (details.miss).
+//
+//  Historique quotidien sur 3 ans, « en temps réel » : un jour J ne voit que
+//  les valeurs publiées au plus tard ce jour-là (released_at, sinon
+//  first_seen_at, sinon estimation : fin de période + délai habituel).
+//  Limite : on ne connaît que la dernière version des chiffres (révisions
+//  incluses), pas les versions publiées à l'époque.
+// ════════════════════════════════════════════════════════════════
+
+// Pondérations des catégories (somme = 1) — modifiable ici
+export const WEIGHTS = { inflation: 0.30, emploi: 0.30, croissance: 0.25, sentiment: 0.15 };
+export const CATEGORIES = Object.keys(WEIGHTS);
+export const SCORE_CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'];
+
+const HISTORY_YEARS = 3;       // historique des scores quotidiens
+const SD_WINDOW_MONTHS = 36;   // écart-type des variations sur 3 ans
+const PREV_N = 3;              // moyenne des 3 valeurs précédentes
+const Z_CAP = 3;               // borne du z-score
+const MIN_VARS = { M: 12, Q: 6 };   // nb minimal de variations pour un écart-type fiable
+// Une série sans nouvelle valeur depuis trop longtemps sort du calcul (série arrêtée)
+const STALE_MONTHS = { M: 4, Q: 8 };
+// Délai de publication estimé quand la date réelle est inconnue (reprise d'historique)
+const LAG_DAYS = { M: 15, Q: 45 };  // après la FIN de la période
+const PAGE = 1000;
+
+const DAY = 86400000;
+const utc = (d) => Date.parse(d + 'T00:00:00Z');
+const iso = (t) => new Date(t).toISOString().slice(0, 10);
+const r2 = (v) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);
+const r1 = (v) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
+function addMonths(date, n) {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = y * 12 + (m - 1) + n;
+  const yy = Math.floor(t / 12), mm = (t % 12) + 1;
+  const last = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  return `${yy}-${String(mm).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+const freqOf = (s) => (String(s.frequency || 'M').toUpperCase().startsWith('Q') ? 'Q' : 'M');
+
+// Date (ms) à laquelle une valeur était connue du marché
+function availableAt(o, freq) {
+  if (o.released_at) return Date.parse(o.released_at);
+  if (o.first_seen_at) return Date.parse(o.first_seen_at);
+  const end = utc(addMonths(o.period_date, freq === 'Q' ? 3 : 1));   // lendemain de la fin de période
+  const est = end + LAG_DAYS[freq] * DAY;
+  const fetched = o.fetched_at ? Date.parse(o.fetched_at) : Infinity;
+  return Math.min(est, fetched);   // déjà en base au moment de la collecte
+}
+
+// ─── z-score d'une série à chacune de ses publications ───────────────────
+//  Renvoie [{ t, period, z, variation, sd }] où t = moment où la valeur
+//  (et toutes les précédentes) étaient connues.
+export function seriesEvents(obs, freq, invert) {
+  const pts = obs.filter((o) => o.value !== null && Number.isFinite(Number(o.value)))
+    .map((o) => ({ period: o.period_date, v: Number(o.value), a: availableAt(o, freq) }))
+    .sort((a, b) => a.period.localeCompare(b.period));
+  const vars = [];   // { period, d }
+  const out = [];
+  let known = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    known = Math.max(known, pts[i].a);   // la valeur i n'est utilisable qu'avec toutes les précédentes
+    if (i < PREV_N) continue;
+    const mean = (pts[i - 1].v + pts[i - 2].v + pts[i - 3].v) / PREV_N;
+    const d = pts[i].v - mean;
+    vars.push({ period: pts[i].period, d });
+    const from = addMonths(pts[i].period, -SD_WINDOW_MONTHS);
+    const win = vars.filter((x) => x.period > from).map((x) => x.d);
+    if (win.length < MIN_VARS[freq]) continue;
+    const m = win.reduce((s, x) => s + x, 0) / win.length;
+    const sd = Math.sqrt(win.reduce((s, x) => s + (x - m) ** 2, 0) / (win.length - 1));
+    let z = sd > 1e-12 ? d / sd : 0;
+    z = Math.max(-Z_CAP, Math.min(Z_CAP, z)) * (invert ? -1 : 1);
+    out.push({ t: known, period: pts[i].period, z, variation: d, sd });
+  }
+  return out;
+}
+
+// ─── Score d'une devise un jour donné, à partir des z disponibles ─────────
+export function combine(zByKey, catOfKey) {
+  const byCat = {};
+  for (const [k, z] of Object.entries(zByKey)) (byCat[catOfKey[k]] ||= []).push(z);
+  const cats = {}, miss = [];
+  for (const c of CATEGORIES) {
+    const l = byCat[c];
+    if (l && l.length) cats[c] = l.reduce((s, x) => s + x, 0) / l.length;
+    else miss.push(c);
+  }
+  const wSum = CATEGORIES.filter((c) => cats[c] !== undefined).reduce((s, c) => s + WEIGHTS[c], 0);
+  if (!wSum) return null;
+  const w = {};
+  let tot = 0;
+  for (const c of CATEGORIES) if (cats[c] !== undefined) { w[c] = WEIGHTS[c] / wSum; tot += w[c] * cats[c]; }
+  const scale = (z) => (100 * z) / Z_CAP;
+  return {
+    total: r1(scale(tot)),
+    cats: Object.fromEntries(CATEGORIES.map((c) => [c, cats[c] === undefined ? null : r1(scale(cats[c]))])),
+    details: {
+      z: Object.fromEntries(Object.entries(zByKey).map(([k, z]) => [k, r2(z)])),
+      w: Object.fromEntries(Object.entries(w).map(([c, x]) => [c, Math.round(x * 1000) / 1000])),
+      miss,
+    },
+  };
+}
+
+// ─── Lecture ─────────────────────────────────────────────────────────────
+async function readAll(q) {
+  const out = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await q().range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if (!data || data.length < PAGE) return out;
+  }
+}
+
+// Clé canonique pour comparer une ligne calculée à celle en base (jsonb réordonne les clés)
+function canon(v) {
+  if (v === null || v === undefined) return 'null';
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+  if (typeof v === 'object') return '{' + Object.keys(v).sort().map((k) => k + ':' + canon(v[k])).join(',') + '}';
+  return typeof v === 'number' ? String(Math.round(v * 1000) / 1000) : JSON.stringify(v);
+}
+const rowSig = (r) => canon([r.inflation, r.emploi, r.croissance, r.sentiment, r.total, r.details]);
+const num = (v) => (v === null || v === undefined ? null : Number(v));
+
+// ─── Recalcul complet ────────────────────────────────────────────────────
+export async function runScores({ sb, now = new Date() }) {
+  const result = { currencies: {}, rows: 0, written: 0, unchanged: 0, missing: [], weights: WEIGHTS };
+  const today = iso(now.getTime());
+  const start = addMonths(today, -12 * HISTORY_YEARS);
+  // Observations nécessaires : 3 ans de scores + 3 ans d'écart-type + 3 valeurs précédentes
+  const obsSince = addMonths(start, -(SD_WINDOW_MONTHS + 12));
+
+  let series;
+  try {
+    series = await readAll(() => sb.from('macro_series')
+      .select('id, series_key, currency, category, frequency, good, higher_is_better, active')
+      .not('series_key', 'is', null).order('id', { ascending: true }));
+  } catch (e) { throw new Error('macro_series (lecture) : ' + e.message); }
+  series = series.filter((s) => s.active !== false && SCORE_CURRENCIES.includes(s.currency) && WEIGHTS[s.category] !== undefined);
+
+  const obs = {};
+  const ids = series.map((s) => s.id);
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    let rows;
+    try {
+      rows = await readAll(() => sb.from('macro_observations')
+        .select('series_id, period_date, value, released_at, first_seen_at, fetched_at')
+        .in('series_id', chunk).gte('period_date', obsSince)
+        .order('series_id', { ascending: true }).order('period_date', { ascending: true }));
+    } catch (e) { throw new Error('macro_observations (lecture) : ' + e.message); }
+    for (const r of rows) (obs[r.series_id] ||= []).push(r);
+  }
+
+  // Événements (z à chaque publication) par série
+  const perCur = {};
+  for (const s of series) {
+    const freq = freqOf(s);
+    const invert = s.good === -1 || (s.good === null && s.higher_is_better === false);
+    const ev = seriesEvents(obs[s.id] || [], freq, invert);
+    if (!ev.length) continue;
+    (perCur[s.currency] ||= []).push({ key: s.series_key, cat: s.category, freq, ev });
+  }
+
+  // Scores quotidiens
+  const computedAt = now.toISOString();
+  const rows = [];
+  const t0 = utc(start), t1 = utc(today);
+  for (const cur of SCORE_CURRENCIES) {
+    const list = perCur[cur] || [];
+    if (!list.length) { result.missing.push(cur); continue; }
+    const catOf = Object.fromEntries(list.map((x) => [x.key, x.cat]));
+    const ptr = list.map(() => -1);
+    let n = 0, last = null;
+    for (let t = t0; t <= t1; t += DAY) {
+      const endOfDay = t + DAY - 1;
+      const z = {};
+      list.forEach((x, i) => {
+        while (ptr[i] + 1 < x.ev.length && x.ev[ptr[i] + 1].t <= endOfDay) ptr[i]++;
+        if (ptr[i] < 0) return;
+        const e = x.ev[ptr[i]];
+        // Série sans nouvelle valeur depuis trop longtemps : ignorée
+        if (addMonths(e.period, STALE_MONTHS[x.freq] + (x.freq === 'Q' ? 3 : 1)) < iso(t)) return;
+        z[x.key] = e.z;
+      });
+      const c = combine(z, catOf);
+      if (!c) continue;
+      rows.push({ currency: cur, score_date: iso(t), inflation: c.cats.inflation, emploi: c.cats.emploi,
+        croissance: c.cats.croissance, sentiment: c.cats.sentiment, total: c.total, details: c.details, computed_at: computedAt });
+      n++; last = c;
+    }
+    result.currencies[cur] = { days: n, total: last ? last.total : null, miss: last ? last.details.miss : null };
+  }
+  result.rows = rows.length;
+
+  // Écriture différentielle : seules les lignes nouvelles ou modifiées
+  let existing;
+  try {
+    existing = await readAll(() => sb.from('macro_scores')
+      .select('currency, score_date, inflation, emploi, croissance, sentiment, total, details')
+      .gte('score_date', start).order('currency', { ascending: true }).order('score_date', { ascending: true }));
+  } catch (e) { throw new Error('macro_scores (lecture) : ' + e.message); }
+  const old = new Map(existing.map((r) => [r.currency + '|' + r.score_date, rowSig({
+    inflation: num(r.inflation), emploi: num(r.emploi), croissance: num(r.croissance), sentiment: num(r.sentiment),
+    total: num(r.total), details: r.details })]));
+  const changed = rows.filter((r) => old.get(r.currency + '|' + r.score_date) !== rowSig(r));
+  result.unchanged = rows.length - changed.length;
+  for (let i = 0; i < changed.length; i += 500) {
+    const { error } = await sb.from('macro_scores').upsert(changed.slice(i, i + 500), { onConflict: 'currency,score_date' });
+    if (error) throw new Error('macro_scores (écriture) : ' + error.message);
+    result.written += Math.min(500, changed.length - i);
+  }
+  return result;
+}

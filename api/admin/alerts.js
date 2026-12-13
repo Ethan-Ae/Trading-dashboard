@@ -27,6 +27,7 @@ const JOBS = {
   'cot':           { h: 24 * 7,  fr: 'COT (CFTC)',            en: 'COT (CFTC)' },
   'cb-calendar':   { h: 24 * 35, fr: 'Calendrier des réunions', en: 'Meeting calendar' },
   'macro':         { h: 24,      fr: 'Macro par pays',        en: 'Macro by country' },
+  'macro-scores':  { h: 24,      fr: 'Dynamique macro (scores)', en: 'Macro dynamics (scores)' },
 };
 const OK = ['ok', 'partial', 'alert'];
 const MACRO_SRC = { bls: 'BLS', bea: 'BEA', census: 'Census', fed: 'Fed (G.17)', eurostat: 'Eurostat', ons: 'ONS',

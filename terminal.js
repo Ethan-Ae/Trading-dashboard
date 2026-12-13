@@ -100,6 +100,15 @@
             '<button type="button" class="btn-ghost cb-edit-btn" id="cot-admin-btn" style="display:none" data-fr="⚙️ Admin" data-en="⚙️ Admin"></button>' +
           '</div>' +
           '<div id="cot-body"></div>';
+      } else if(p.id === 'mk-macro'){
+        page.innerHTML =
+          '<div class="mk-head mk-head-row">' +
+            '<div><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div>' +
+            '<div class="mk-fresh" data-fresh-job="macro-scores"></div>' +
+            '<div class="mk-sub" data-fr="L’économie de chaque devise accélère-t-elle (+) ou ralentit-elle (−) ? Score de −100 à +100, calculé à partir de Macro par pays." data-en="Is each currency’s economy accelerating (+) or slowing (−)? Score from −100 to +100, computed from Macro by country."></div></div>' +
+            '<button type="button" class="btn-ghost cb-edit-btn" id="md-admin-btn" style="display:none" data-fr="⚙️ Admin" data-en="⚙️ Admin"></button>' +
+          '</div>' +
+          '<div id="md-body"></div>';
       } else if(p.id === 'mk-country'){
         page.innerHTML =
           '<div class="mk-head mk-head-row">' +
@@ -131,6 +140,7 @@
     if(window.cbRender) window.cbRender();
     if(window.cotRender) window.cotRender();
     if(window.mcRender) window.mcRender();
+    if(window.mdRender) window.mdRender();
     if(window.freshRender) window.freshRender();
     if(window.adminAlertsRender) window.adminAlertsRender();
   }
@@ -161,6 +171,7 @@
     if(page === 'mk-cb' && window.cbOnShow) window.cbOnShow();
     if(page === 'mk-cot' && window.cotOnShow) window.cotOnShow();
     if(page === 'mk-country' && window.mcOnShow) window.mcOnShow();
+    if(page === 'mk-macro' && window.mdOnShow) window.mdOnShow();
     if(window.freshRefresh) window.freshRefresh();
     if(space !== currentSpace){
       currentSpace = space;
@@ -1578,6 +1589,540 @@
 })();
 
 // ═════════════════════════════════════════════════════════════════════════════
+//  MARCHÉS › DYNAMIQUE MACRO
+//  Lecture : macro_scores (+ macro_series pour les libellés) — RLS : connectés.
+//  Écriture : uniquement /api/cron/macro (recalcul après chaque collecte ;
+//  ?scores=1 pour le compte admin). Méthode : api/_lib/macro-scores.js.
+//  Classement des 8 devises, variation 1 mois (signal principal), détail par
+//  catégorie et séries motrices au clic, courbe 12 mois, sélecteur de paire.
+// ═════════════════════════════════════════════════════════════════════════════
+(function(){
+  'use strict';
+
+  var API_ADMIN = '/api/admin/central-banks';    // GET → { admin } (vérifié côté serveur)
+  var MONTHS_SHOWN = 12;
+  var CURS = [
+    { cur: 'USD', flag: '🇺🇸', fr: 'États-Unis',       en: 'United States' },
+    { cur: 'EUR', flag: '🇪🇺', fr: 'Zone euro',        en: 'Euro area' },
+    { cur: 'GBP', flag: '🇬🇧', fr: 'Royaume-Uni',      en: 'United Kingdom' },
+    { cur: 'JPY', flag: '🇯🇵', fr: 'Japon',            en: 'Japan' },
+    { cur: 'CHF', flag: '🇨🇭', fr: 'Suisse',           en: 'Switzerland' },
+    { cur: 'CAD', flag: '🇨🇦', fr: 'Canada',           en: 'Canada' },
+    { cur: 'AUD', flag: '🇦🇺', fr: 'Australie',        en: 'Australia' },
+    { cur: 'NZD', flag: '🇳🇿', fr: 'Nouvelle-Zélande', en: 'New Zealand' }
+  ];
+  var META = {}; CURS.forEach(function(c){ META[c.cur] = c; });
+  // Même ordre et mêmes poids par défaut que WEIGHTS (api/_lib/macro-scores.js)
+  var CATS = [
+    { id: 'inflation',  fr: 'Inflation',  en: 'Inflation',  short: ['Infl.', 'Infl.'] },
+    { id: 'emploi',     fr: 'Emploi',     en: 'Employment', short: ['Emploi', 'Empl.'] },
+    { id: 'croissance', fr: 'Croissance', en: 'Growth',     short: ['Croiss.', 'Growth'] },
+    { id: 'sentiment',  fr: 'Sentiment',  en: 'Sentiment',  short: ['Sent.', 'Sent.'] }
+  ];
+  var CAT_LBL = {}; CATS.forEach(function(c){ CAT_LBL[c.id] = c; });
+  var PENDING = {
+    JPY: { fr: 'Sources japonaises en cours de branchement : pas encore de score.', en: 'Japanese sources being connected: no score yet.' }
+  };
+  var C_BASE = '#0a84ff', C_QUOTE = '#bf5af2', C_DIFF = '#ff9f0a', C_TOT = '#ff9f0a';
+
+  var data = null, loading = false, loadError = null;   // data = { hist, last, details, names }
+  var selected = null, sortBy = 'score', pair = { base: 'EUR', quote: 'USD' };
+  var isAdmin = false, adminCheckedFor = null, lastLog = null;
+  var charts = { detail: null, pair: null };
+
+  // ── Utilitaires ────────────────────────────────────────────────────────────
+  function lbl(fr, en){ return (typeof L === 'function') ? L(fr, en) : fr; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function getSb(){ try { return (typeof sb !== 'undefined') ? sb : null; } catch(e){ return null; } }
+  function getUser(){ try { return (typeof currentUser !== 'undefined') ? currentUser : null; } catch(e){ return null; } }
+  function locale(){ return lbl('fr-FR', 'en-US'); }
+  function isNum(v){ return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)); }
+  function isEn(){ return lbl('fr', 'en') === 'en'; }
+  function chartOk(){ return typeof Chart !== 'undefined'; }
+  function utc(d){ return Date.parse(d + 'T00:00:00Z'); }
+  function addMonths(date, n){
+    var p = date.split('-').map(Number), t = p[0] * 12 + (p[1] - 1) + n;
+    var y = Math.floor(t / 12), m = (t % 12) + 1, last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return y + '-' + String(m).padStart(2, '0') + '-' + String(Math.min(p[2], last)).padStart(2, '0');
+  }
+  function fmtScore(v, signed){
+    if(!isNum(v)) return '—';
+    var n = Math.round(Number(v));
+    return (n < 0 ? '−' : (signed && n > 0 ? '+' : '')) + Math.abs(n);
+  }
+  function tone(v, eps){ if(!isNum(v)) return 'flat'; v = Number(v); return v > (eps || 0) ? 'up' : (v < -(eps || 0) ? 'down' : 'flat'); }
+  function fmtDate(d, opt){ return new Date(utc(d)).toLocaleDateString(locale(), opt || { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }); }
+  function destroy(k){ if(charts[k]){ try { charts[k].destroy(); } catch(e){} charts[k] = null; } }
+
+  // Ligne d'une devise au plus tard à la date d (historique trié)
+  function atOrBefore(rows, d){
+    for(var i = rows.length - 1; i >= 0; i--) if(rows[i].score_date <= d) return rows[i];
+    return null;
+  }
+
+  // ── Lecture ────────────────────────────────────────────────────────────────
+  async function readAll(build){
+    var out = [];
+    for(var from = 0; ; from += 1000){
+      var r = await build().range(from, from + 999);
+      if(r.error) throw r.error;
+      out = out.concat(r.data || []);
+      if(!r.data || r.data.length < 1000) return out;
+    }
+  }
+
+  async function load(force){
+    var client = getSb();
+    if(!client || !getUser() || loading) { render(); return; }
+    if(data && !force) { render(); return; }
+    loading = true; loadError = null; render();
+    try {
+      // 13 mois : 12 mois affichés + la variation sur 1 mois du premier point
+      var since = addMonths(new Date().toISOString().slice(0, 10), -(MONTHS_SHOWN + 1));
+      var rows = await readAll(function(){
+        return client.from('macro_scores').select('currency, score_date, inflation, emploi, croissance, sentiment, total')
+          .gte('score_date', since).order('currency', { ascending: true }).order('score_date', { ascending: true });
+      });
+      var hist = {};
+      rows.forEach(function(r){ if(isNum(r.total)) (hist[r.currency] = hist[r.currency] || []).push(r); });
+      var last = {}, dates = {};
+      Object.keys(hist).forEach(function(c){
+        var h = hist[c], l = h[h.length - 1], prev = atOrBefore(h, addMonths(l.score_date, -1));
+        last[c] = { now: l, prev: prev };
+        dates[l.score_date] = true; if(prev) dates[prev.score_date] = true;
+      });
+      // Détail (z par série, poids appliqués) : seulement aux dates utiles
+      var details = {}, names = {};
+      var dl = Object.keys(dates);
+      if(dl.length){
+        var dr = await client.from('macro_scores').select('currency, score_date, details').in('score_date', dl);
+        if(!dr.error) (dr.data || []).forEach(function(r){ details[r.currency + '|' + r.score_date] = r.details || null; });
+        var sr = await client.from('macro_series').select('series_key, name, name_en, category, currency').not('series_key', 'is', null);
+        if(!sr.error) (sr.data || []).forEach(function(s){ names[s.series_key] = s; });
+      }
+      data = { hist: hist, last: last, details: details, names: names };
+    } catch(e){
+      console.error('[Dynamique macro] lecture échec', e);
+      loadError = e;
+    } finally {
+      loading = false;
+      render();
+    }
+  }
+
+  // ── Calculs d'affichage ────────────────────────────────────────────────────
+  function delta(c){
+    var l = data && data.last[c];
+    if(!l || !l.prev || !isNum(l.now.total) || !isNum(l.prev.total)) return null;
+    return Number(l.now.total) - Number(l.prev.total);
+  }
+  // Retournement : le score a changé de signe sur le mois (au-delà d'une petite zone neutre)
+  function reversal(c){
+    var l = data && data.last[c];
+    if(!l || !l.prev) return 0;
+    var a = Number(l.prev.total), b = Number(l.now.total);
+    if(a <= -5 && b >= 5) return 1;
+    if(a >= 5 && b <= -5) return -1;
+    return 0;
+  }
+  // Contribution d'une série au score total (points) : 100/3 × poids catégorie × z / nb séries de la catégorie
+  function contributions(det){
+    var out = {};
+    if(!det || !det.z) return out;
+    var n = {};
+    Object.keys(det.z).forEach(function(k){ var c = catOf(k); n[c] = (n[c] || 0) + 1; });
+    Object.keys(det.z).forEach(function(k){
+      var c = catOf(k), w = det.w && isNum(det.w[c]) ? Number(det.w[c]) : 0;
+      out[k] = 100 / 3 * w * Number(det.z[k]) / n[c];
+    });
+    return out;
+  }
+  function catOf(key){ var s = data && data.names[key]; return s ? s.category : 'autre'; }
+  function seriesName(key){ var s = data && data.names[key]; return s ? lbl(s.name, s.name_en || s.name) : key; }
+
+  // ── Rendu : classement ─────────────────────────────────────────────────────
+  function scoreBar(v){
+    if(!isNum(v)) return '<span class="cb-muted">—</span>';
+    var n = Math.max(-100, Math.min(100, Number(v)));
+    var w = Math.abs(n) / 2, left = n >= 0 ? 50 : 50 - w;
+    return '<div class="md-bar"><span class="md-bar-mid"></span><span class="md-bar-fill ' + tone(n, 0) + '" style="left:' + left.toFixed(1) + '%;width:' + w.toFixed(1) + '%"></span></div>';
+  }
+  function spark(rows){
+    if(!rows || rows.length < 2) return '<span class="cb-muted">—</span>';
+    var W = 120, H = 28, P = 2;
+    var vals = rows.map(function(r){ return Number(r.total); });
+    var mn = Math.min(-10, Math.min.apply(null, vals)), mx = Math.max(10, Math.max.apply(null, vals));
+    var x = function(i){ return P + i * (W - 2 * P) / (vals.length - 1); };
+    var y = function(v){ return P + (mx - v) * (H - 2 * P) / (mx - mn); };
+    var d = vals.map(function(v, i){ return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); }).join('');
+    var cls = tone(vals[vals.length - 1] - vals[0], 2) === 'up' ? 'pos' : (tone(vals[vals.length - 1] - vals[0], 2) === 'down' ? 'neg' : '');
+    return '<svg class="mc-spark ' + cls + '" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" aria-hidden="true">' +
+      '<line x1="0" x2="' + W + '" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '" class="mc-zero"/>' +
+      '<path d="' + d + '"/><circle cx="' + x(vals.length - 1).toFixed(1) + '" cy="' + y(vals[vals.length - 1]).toFixed(1) + '" r="2.2"/></svg>';
+  }
+  function last12(c){
+    var h = (data && data.hist[c]) || [];
+    if(!h.length) return [];
+    var from = addMonths(h[h.length - 1].score_date, -MONTHS_SHOWN);
+    return h.filter(function(r){ return r.score_date >= from; });
+  }
+  function deltaHtml(c, big){
+    var d = delta(c);
+    if(d === null) return '<span class="cb-muted">—</span>';
+    var t = tone(d, 0.5), arrow = t === 'up' ? '▲' : (t === 'down' ? '▼' : '＝');
+    var rv = reversal(c);
+    return '<span class="md-delta ' + t + (big ? ' big' : '') + '">' + arrow + ' ' + fmtScore(d, true) + '</span>' +
+      (rv ? '<span class="md-rev ' + (rv > 0 ? 'up' : 'down') + '" title="' + esc(lbl('Le score a changé de signe sur le mois', 'The score changed sign over the month')) + '">' +
+        (rv > 0 ? lbl('Retournement ↑', 'Turn ↑') : lbl('Retournement ↓', 'Turn ↓')) + '</span>' : '');
+  }
+
+  function rankingHtml(){
+    var list = CURS.map(function(m){ return m.cur; });
+    var scored = list.filter(function(c){ return data.last[c]; });
+    var none = list.filter(function(c){ return !data.last[c]; });
+    scored.sort(function(a, b){
+      if(sortBy === 'delta'){ var da = delta(a), db = delta(b); return (db === null ? -1e9 : db) - (da === null ? -1e9 : da); }
+      return Number(data.last[b].now.total) - Number(data.last[a].now.total);
+    });
+    var en = isEn() ? 1 : 0;
+    var h = '<div class="md-toolbar"><span class="cb-muted">' + lbl('Trier par', 'Sort by') + '</span>' +
+      '<button type="button" class="md-sort' + (sortBy === 'score' ? ' active' : '') + '" data-md-sort="score">' + lbl('Score', 'Score') + '</button>' +
+      '<button type="button" class="md-sort' + (sortBy === 'delta' ? ' active' : '') + '" data-md-sort="delta">' + lbl('Variation 1 mois', '1-month change') + '</button></div>';
+    h += '<div class="cb-table-wrap"><table class="cb-table md-table"><thead><tr>' +
+      '<th class="num">#</th><th>' + lbl('Devise', 'Currency') + '</th>' +
+      '<th class="num">' + lbl('Score', 'Score') + '</th><th class="md-bar-th">−100 · 0 · +100</th>' +
+      '<th class="num md-delta-th">' + lbl('Var. 1 mois', '1-month chg.') + '</th>' +
+      CATS.map(function(c){ return '<th class="num">' + c.short[en] + '</th>'; }).join('') +
+      '<th>' + lbl('12 mois', '12 months') + '</th></tr></thead><tbody>';
+    scored.forEach(function(c, i){
+      var l = data.last[c].now, m = META[c];
+      var det = data.details[c + '|' + l.score_date];
+      var miss = det && det.miss ? det.miss : CATS.filter(function(k){ return !isNum(l[k.id]); }).map(function(k){ return k.id; });
+      h += '<tr class="cb-row md-row' + (selected === c ? ' sel' : '') + '" tabindex="0" data-md-cur="' + c + '">' +
+        '<td class="num cb-muted mono">' + (i + 1) + '</td>' +
+        '<td><span class="cb-flag">' + m.flag + '</span><span class="cb-cur">' + c + '</span></td>' +
+        '<td class="num mono md-score ' + tone(l.total, 5) + '">' + fmtScore(l.total, true) + '</td>' +
+        '<td>' + scoreBar(l.total) + '</td>' +
+        '<td class="num mono">' + deltaHtml(c, true) + '</td>' +
+        CATS.map(function(k){
+          var v = l[k.id];
+          return '<td class="num mono md-cat ' + tone(v, 5) + '"' + (miss.indexOf(k.id) >= 0 ? ' title="' + esc(lbl('Catégorie indisponible : son poids est réparti sur les autres', 'Category unavailable: its weight is spread over the others')) + '"' : '') + '>' +
+            (isNum(v) ? fmtScore(v, true) : '<span class="cb-muted">n/d</span>') + '</td>';
+        }).join('') +
+        '<td>' + spark(last12(c)) + '</td></tr>';
+    });
+    none.forEach(function(c){
+      var m = META[c];
+      h += '<tr class="md-none"><td class="num cb-muted mono">—</td><td><span class="cb-flag">' + m.flag + '</span><span class="cb-cur">' + c + '</span></td>' +
+        '<td colspan="' + (5 + CATS.length) + '" class="cb-muted">' + esc(PENDING[c] ? lbl(PENDING[c].fr, PENDING[c].en) : lbl('Pas assez de données pour calculer un score.', 'Not enough data to compute a score.')) + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    var any = scored[0] && data.last[scored[0]].now.score_date;
+    h += '<div class="cb-source">' + (any ? lbl('Scores au ', 'Scores as of ') + '<span class="mono">' + fmtDate(any) + '</span> · ' : '') +
+      lbl('Par série : variation = dernière valeur − moyenne des 3 précédentes, divisée par l’écart-type des variations sur 3 ans (borné à ±3, signe inversé pour le chômage). Catégories pondérées : inflation 30 %, emploi 30 %, croissance 25 %, sentiment 15 % (poids d’une catégorie absente réparti sur les autres). Clique sur une devise pour le détail.',
+          'Per series: change = latest value − average of the previous 3, divided by the standard deviation of changes over 3 years (capped at ±3, sign flipped for unemployment). Category weights: inflation 30%, employment 30%, growth 25%, sentiment 15% (a missing category’s weight is spread over the others). Click a currency for details.') +
+      '</div>';
+    return h;
+  }
+
+  // ── Rendu : paire ──────────────────────────────────────────────────────────
+  function pairHtml(){
+    var opts = function(sel){
+      return CURS.map(function(m){ return '<option value="' + m.cur + '"' + (m.cur === sel ? ' selected' : '') + (data.last[m.cur] ? '' : ' disabled') + '>' + m.flag + ' ' + m.cur + '</option>'; }).join('');
+    };
+    var b = pair.base, q = pair.quote, lb = data.last[b], lq = data.last[q];
+    var h = '<div class="cb-detail md-pair"><div class="cb-detail-head"><div><b>' + lbl('Paire', 'Pair') + '</b>' +
+      '<div class="cb-sub">' + lbl('Différentiel = score de la devise de base − score de la devise de cotation (−200 à +200)', 'Differential = base currency score − quote currency score (−200 to +200)') + '</div></div>' +
+      '<div class="md-pair-sel"><select id="md-pair-base" aria-label="' + esc(lbl('Devise de base', 'Base currency')) + '">' + opts(b) + '</select><span>/</span>' +
+      '<select id="md-pair-quote" aria-label="' + esc(lbl('Devise de cotation', 'Quote currency')) + '">' + opts(q) + '</select>' +
+      '<button type="button" class="btn-ghost md-swap" id="md-pair-swap" title="' + esc(lbl('Inverser', 'Swap')) + '">⇄</button></div></div>';
+    if(b === q){ return h + '<div class="cb-state cb-state-sm">' + lbl('Choisis deux devises différentes.', 'Pick two different currencies.') + '</div></div>'; }
+    if(!lb || !lq){ return h + '<div class="cb-state cb-state-sm">' + lbl('Score indisponible pour l’une des deux devises.', 'Score unavailable for one of the two currencies.') + '</div></div>'; }
+    var diff = Number(lb.now.total) - Number(lq.now.total);
+    var dPrev = (lb.prev && lq.prev) ? Number(lb.prev.total) - Number(lq.prev.total) : null;
+    var dd = dPrev === null ? null : diff - dPrev;
+    var t = tone(dd, 0.5);
+    var read = dd === null ? '' : (t === 'up' ? lbl(b + ' se renforce face à ' + q + ' sur le mois', b + ' strengthening vs ' + q + ' over the month')
+      : t === 'down' ? lbl(b + ' s’affaiblit face à ' + q + ' sur le mois', b + ' weakening vs ' + q + ' over the month') : lbl('Dynamique relative stable sur le mois', 'Relative momentum flat over the month'));
+    h += '<div class="md-kpis">' +
+      '<div class="md-kpi"><div class="md-kpi-l">' + b + '/' + q + '</div><div class="md-kpi-v mono ' + tone(diff, 5) + '">' + fmtScore(diff, true) + '</div></div>' +
+      '<div class="md-kpi md-kpi-main"><div class="md-kpi-l">' + lbl('Var. 1 mois', '1-month chg.') + '</div><div class="md-kpi-v mono md-delta ' + t + '">' + (dd === null ? '—' : (t === 'up' ? '▲ ' : t === 'down' ? '▼ ' : '＝ ') + fmtScore(dd, true)) + '</div><div class="md-kpi-s">' + esc(read) + '</div></div>' +
+      '<div class="md-kpi"><div class="md-kpi-l">' + META[b].flag + ' ' + b + '</div><div class="md-kpi-v mono">' + fmtScore(lb.now.total, true) + ' <small class="md-delta ' + tone(delta(b), .5) + '">' + fmtScore(delta(b), true) + '</small></div></div>' +
+      '<div class="md-kpi"><div class="md-kpi-l">' + META[q].flag + ' ' + q + '</div><div class="md-kpi-v mono">' + fmtScore(lq.now.total, true) + ' <small class="md-delta ' + tone(delta(q), .5) + '">' + fmtScore(delta(q), true) + '</small></div></div>' +
+      '</div>' +
+      '<div class="cb-chart-card"><div class="cb-chart-title">' + lbl('12 mois', '12 months') + ' · ' +
+        '<span style="color:' + C_DIFF + '">■ ' + lbl('différentiel', 'differential') + '</span> · <span style="color:' + C_BASE + '">— ' + b + '</span> · <span style="color:' + C_QUOTE + '">— ' + q + '</span></div>' +
+        '<div class="cb-chart-box md-pair-box"><canvas id="md-pair-chart"></canvas></div></div>';
+    return h + '</div>';
+  }
+
+  // ── Rendu : détail d'une devise ────────────────────────────────────────────
+  function detailHtml(c){
+    var l = data.last[c]; if(!l) return '';
+    var m = META[c], now = l.now, prev = l.prev;
+    var dNow = data.details[c + '|' + now.score_date], dPrev = prev ? data.details[c + '|' + prev.score_date] : null;
+    var h = '<div class="cb-detail md-detail"><div class="cb-detail-head"><div><span class="cb-flag">' + m.flag + '</span><b>' + c + '</b> · ' + esc(lbl(m.fr, m.en)) +
+      '<div class="cb-sub">' + lbl('Score ', 'Score ') + '<span class="mono">' + fmtScore(now.total, true) + '</span> · ' + lbl('variation 1 mois ', '1-month change ') + deltaHtml(c, false) +
+      (prev ? ' <span class="cb-muted">(' + lbl('vs ', 'vs ') + fmtDate(prev.score_date) + ')</span>' : '') + '</div></div>' +
+      '<button type="button" class="btn-ghost cb-detail-close" data-md-close="1">✕</button></div>';
+
+    // Catégories
+    h += '<div class="md-cats">' + CATS.map(function(k){
+      var v = now[k.id], p = prev ? prev[k.id] : null, w = dNow && dNow.w ? dNow.w[k.id] : null;
+      var d = (isNum(v) && isNum(p)) ? Number(v) - Number(p) : null;
+      if(!isNum(v)) return '<div class="md-catcard off"><div class="md-kpi-l">' + esc(lbl(k.fr, k.en)) + '</div><div class="md-kpi-v cb-muted">n/d</div>' +
+        '<div class="md-kpi-s">' + lbl('Indisponible : poids réparti', 'Unavailable: weight spread') + '</div></div>';
+      return '<div class="md-catcard"><div class="md-kpi-l">' + esc(lbl(k.fr, k.en)) + (isNum(w) ? ' <span class="cb-muted">· ' + Math.round(Number(w) * 100) + ' %</span>' : '') + '</div>' +
+        '<div class="md-kpi-v mono ' + tone(v, 5) + '">' + fmtScore(v, true) + '</div>' +
+        '<div class="md-kpi-s">' + lbl('1 mois : ', '1 month: ') + (d === null ? '—' : '<span class="md-delta ' + tone(d, .5) + '">' + fmtScore(d, true) + '</span>') + '</div></div>';
+    }).join('') + '</div>';
+    if(dNow && dNow.miss && dNow.miss.length){
+      h += '<div class="cb-source md-note">' + lbl('Catégorie absente : ', 'Missing category: ') + esc(dNow.miss.map(function(x){ return lbl(CAT_LBL[x].fr, CAT_LBL[x].en); }).join(', ')) +
+        lbl(' — poids réparti au prorata : ', ' — weight spread pro rata: ') +
+        esc(CATS.filter(function(k){ return dNow.w && isNum(dNow.w[k.id]); }).map(function(k){ return lbl(k.fr, k.en) + ' ' + Math.round(dNow.w[k.id] * 100) + ' %'; }).join(', ')) + '.</div>';
+    }
+
+    // Séries motrices sur 1 mois
+    if(dNow && dNow.z){
+      var cN = contributions(dNow), cP = contributions(dPrev);
+      var keys = Object.keys(cN).concat(Object.keys(cP).filter(function(k){ return !(k in cN); }));
+      var movers = keys.map(function(k){
+        return { k: k, zN: dNow.z[k], zP: dPrev && dPrev.z ? dPrev.z[k] : undefined, d: (cN[k] || 0) - (cP[k] || 0), c: cN[k] };
+      }).sort(function(a, b){ return Math.abs(b.d) - Math.abs(a.d); });
+      h += '<div class="cb-chart-card md-movers"><div class="cb-chart-title">' + lbl('Séries qui ont le plus fait bouger le score (1 mois)', 'Series that moved the score most (1 month)') + '</div>' +
+        '<div class="md-mtable-wrap"><table class="cb-table md-mtable"><thead><tr><th>' + lbl('Série', 'Series') + '</th><th>' + lbl('Catégorie', 'Category') + '</th>' +
+        '<th class="num">' + lbl('z il y a 1 mois', 'z 1 month ago') + '</th><th class="num">' + lbl('z actuel', 'z now') + '</th>' +
+        '<th class="num">' + lbl('Contribution', 'Contribution') + '</th><th class="num">' + lbl('Effet 1 mois', '1-month effect') + '</th></tr></thead><tbody>' +
+        movers.map(function(x, i){
+          var cat = CAT_LBL[catOf(x.k)];
+          var z = function(v){ return isNum(v) ? (Number(v) > 0 ? '+' : (Number(v) < 0 ? '−' : '')) + Math.abs(Number(v)).toFixed(2) : '<span class="cb-muted">—</span>'; };
+          return '<tr class="' + (i >= 5 ? 'md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
+            '<td class="num mono cb-muted">' + z(x.zP) + '</td><td class="num mono">' + z(x.zN) + '</td>' +
+            '<td class="num mono">' + (isNum(x.c) ? fmtScore(x.c, true) : '—') + '</td>' +
+            '<td class="num mono"><span class="md-delta ' + tone(x.d, .5) + '">' + fmtScore(x.d, true) + '</span></td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        (movers.length > 5 ? '<button type="button" class="btn-ghost md-more-btn" data-md-more="1">' + lbl('Voir toutes les séries', 'Show all series') + ' (' + movers.length + ')</button>' : '') +
+        '<div class="cb-source">' + lbl('z : écart de la dernière valeur à la moyenne des 3 précédentes, en écarts-types (±3 max ; chômage inversé). Contribution : points de score apportés par la série. Effet 1 mois : variation de cette contribution.',
+          'z: gap between the latest value and the average of the previous 3, in standard deviations (±3 max; unemployment inverted). Contribution: score points brought by the series. 1-month effect: change in that contribution.') + '</div></div>';
+    } else {
+      h += '<div class="cb-source md-note">' + lbl('Détail par série disponible après la migration 009 et le prochain calcul.', 'Per-series detail available after migration 009 and the next computation.') + '</div>';
+    }
+
+    h += '<div class="cb-chart-card md-chart-card"><div class="cb-chart-title">' + lbl('Score sur 12 mois', 'Score over 12 months') + '</div>' +
+      '<div class="cb-chart-box md-detail-box"><canvas id="md-detail-chart"></canvas></div></div>';
+    return h + '</div>';
+  }
+
+  // ── Graphiques ─────────────────────────────────────────────────────────────
+  function baseOpts(rows, fmtTip){
+    var d = { color: '#aeaeb2', grid: 'rgba(255,255,255,.06)', font: { family: "'JetBrains Mono','SF Mono',Menlo,monospace", size: 11 } };
+    var narrow = window.innerWidth < 640;
+    return {
+      responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { callbacks: {
+        title: function(items){ return items.length ? fmtDate(rows[items[0].dataIndex].score_date) : ''; },
+        label: fmtTip } } },
+      scales: {
+        y: { ticks: { color: d.color, font: d.font, callback: function(v){ return fmtScore(v, true); } },
+             grid: { color: function(c){ return c.tick && c.tick.value === 0 ? 'rgba(255,255,255,.3)' : d.grid; } } },
+        x: { ticks: { color: d.color, font: d.font, maxTicksLimit: narrow ? 4 : 8, maxRotation: 0, autoSkipPadding: 14 }, grid: { display: false } }
+      }
+    };
+  }
+  function labels(rows){ return rows.map(function(r){ return fmtDate(r.score_date, { timeZone: 'UTC', month: 'short', year: '2-digit' }); }); }
+
+  function drawDetail(c){
+    destroy('detail');
+    var cv = document.getElementById('md-detail-chart'); if(!cv || !chartOk()) return;
+    var rows = last12(c);
+    var o = baseOpts(rows, function(x){ return x.dataset.label + ' : ' + fmtScore(x.parsed.y, true); });
+    o.scales.y.suggestedMin = -30; o.scales.y.suggestedMax = 30;
+    var ds = [{ label: lbl('Score', 'Score'), data: rows.map(function(r){ return Number(r.total); }), borderColor: C_TOT, backgroundColor: 'rgba(255,159,10,.10)',
+      fill: 'origin', borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: .15 }];
+    var catColors = { inflation: '#ff6b6b', emploi: '#64d2ff', croissance: '#30d158', sentiment: '#bf5af2' };
+    CATS.forEach(function(k){
+      if(!rows.some(function(r){ return isNum(r[k.id]); })) return;
+      ds.push({ label: lbl(k.fr, k.en), data: rows.map(function(r){ return isNum(r[k.id]) ? Number(r[k.id]) : null; }), borderColor: catColors[k.id],
+        borderWidth: 1, borderDash: [4, 3], pointRadius: 0, pointHoverRadius: 2, tension: .15, spanGaps: true });
+    });
+    o.plugins.legend = { display: true, position: 'bottom', labels: { color: '#aeaeb2', boxWidth: 12, boxHeight: 2, font: { size: 11 } } };
+    charts.detail = new Chart(cv, { type: 'line', data: { labels: labels(rows), datasets: ds }, options: o });
+  }
+
+  function drawPair(){
+    destroy('pair');
+    var cv = document.getElementById('md-pair-chart'); if(!cv || !chartOk()) return;
+    var b = last12(pair.base), qh = (data.hist[pair.quote] || []);
+    var byDate = {}; qh.forEach(function(r){ byDate[r.score_date] = r; });
+    var rows = b.filter(function(r){ return byDate[r.score_date]; });
+    if(rows.length < 2) return;
+    var o = baseOpts(rows, function(x){ return x.dataset.label + ' : ' + fmtScore(x.parsed.y, true); });
+    charts.pair = new Chart(cv, { type: 'line', data: { labels: labels(rows), datasets: [
+      { label: pair.base + '/' + pair.quote, data: rows.map(function(r){ return Number(r.total) - Number(byDate[r.score_date].total); }),
+        borderColor: C_DIFF, backgroundColor: 'rgba(255,159,10,.12)', fill: 'origin', borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: .15 },
+      { label: pair.base, data: rows.map(function(r){ return Number(r.total); }), borderColor: C_BASE, borderWidth: 1.2, pointRadius: 0, pointHoverRadius: 2, tension: .15 },
+      { label: pair.quote, data: rows.map(function(r){ return Number(byDate[r.score_date].total); }), borderColor: C_QUOTE, borderWidth: 1.2, pointRadius: 0, pointHoverRadius: 2, tension: .15 }
+    ] }, options: o });
+  }
+
+  // ── Rendu principal ────────────────────────────────────────────────────────
+  function render(){
+    var body = document.getElementById('md-body');
+    if(!body) return;
+    var adminBtn = document.getElementById('md-admin-btn');
+    if(adminBtn) adminBtn.style.display = isAdmin ? '' : 'none';
+    destroy('detail'); destroy('pair');
+    if(!getUser()){ body.innerHTML = '<div class="cb-state">' + lbl('Connecte-toi pour voir les données.', 'Log in to see the data.') + '</div>'; return; }
+    if(loadError){
+      body.innerHTML = '<div class="cb-state">' + lbl('Impossible de charger les scores.', 'Could not load the scores.') +
+        ' <button type="button" class="btn-ghost" onclick="mdReload()">' + lbl('↻ Réessayer', '↻ Retry') + '</button></div>';
+      return;
+    }
+    if(!data){ body.innerHTML = '<div class="cb-state">' + lbl('Chargement…', 'Loading…') + '</div>'; return; }
+    if(!Object.keys(data.last).length){
+      body.innerHTML = '<div class="cb-state">' + lbl('Pas encore de score : ils sont calculés après chaque collecte macro (toutes les heures).', 'No scores yet: they are computed after each macro collection (hourly).') + '</div>';
+      return;
+    }
+    if(!data.last[pair.base] || !data.last[pair.quote] || pair.base === pair.quote){
+      var ok = CURS.map(function(m){ return m.cur; }).filter(function(c){ return data.last[c]; });
+      if(!data.last[pair.base]) pair.base = ok[0];
+      if(!data.last[pair.quote] || pair.quote === pair.base) pair.quote = ok.filter(function(c){ return c !== pair.base; })[0] || pair.base;
+    }
+    if(selected && !data.last[selected]) selected = null;
+    body.innerHTML = rankingHtml() + '<div id="md-detail">' + (selected ? detailHtml(selected) : '') + '</div>' + pairHtml();
+    if(selected) drawDetail(selected);
+    drawPair();
+  }
+
+  function select(c){
+    selected = (c && c !== selected) ? c : null;
+    render();
+    if(selected){ var el = document.getElementById('md-detail'); if(el && el.scrollIntoView) try { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch(e){} }
+  }
+
+  // ── Admin : recalcul manuel ────────────────────────────────────────────────
+  async function accessToken(){
+    var client = getSb(); if(!client) return null;
+    var r = await client.auth.getSession();
+    return (r && r.data && r.data.session) ? r.data.session.access_token : null;
+  }
+  async function authedFetch(url){
+    var token = await accessToken();
+    if(!token) throw new Error(lbl('Session expirée — reconnecte-toi.', 'Session expired — please log in again.'));
+    var res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+    var d = await res.json().catch(function(){ return {}; });
+    if(!res.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + res.status));
+    return d;
+  }
+  async function checkAdmin(){
+    var u = getUser();
+    if(!u){ isAdmin = false; adminCheckedFor = null; return; }
+    if(adminCheckedFor === u.id) return;
+    adminCheckedFor = u.id;
+    try { var d = await authedFetch(API_ADMIN); isAdmin = !!d.admin; }
+    catch(e){ isAdmin = false; adminCheckedFor = null; }
+    var b = document.getElementById('md-admin-btn'); if(b) b.style.display = isAdmin ? '' : 'none';
+  }
+  function logHtml(){
+    if(!lastLog) return '<div class="cb-status cb-muted">' + lbl('Pas encore de calcul enregistré', 'No computation recorded yet') + '</div>';
+    var when = new Date(lastLog.ran_at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    var c = lastLog.status === 'ok' ? 'cb-ok' : (lastLog.status === 'partial' ? 'cb-warn' : 'cb-err');
+    return '<div class="cb-status"><span class="' + c + '">' + (lastLog.status === 'ok' ? '✓' : (lastLog.status === 'partial' ? '⚠' : '✗')) + ' ' + esc(lastLog.status) + '</span> · ' + esc(when) +
+      (lastLog.rows !== null ? ' · ' + lastLog.rows + lbl(' lignes écrites', ' rows written') : '') +
+      (lastLog.error ? '<br><span class="cb-err">' + esc(lastLog.error) + '</span>' : '') + '</div>';
+  }
+  async function loadLog(){
+    var client = getSb(); if(!client) return;
+    try {
+      var r = await client.from('data_fetch_log').select('ran_at, status, rows, error').eq('job', 'macro-scores').order('ran_at', { ascending: false }).limit(1);
+      lastLog = (!r.error && r.data && r.data[0]) || null;
+    } catch(e){ lastLog = null; }
+    var el = document.getElementById('md-log'); if(el) el.innerHTML = logHtml();
+  }
+  function openAdmin(){
+    if(!isAdmin) return;
+    var ov = document.getElementById('mdAdminModal');
+    if(!ov){
+      ov = document.createElement('div');
+      ov.className = 'modal-overlay'; ov.id = 'mdAdminModal';
+      ov.innerHTML = '<div class="modal cb-modal"><div class="modal-title" id="md-modal-title"></div><div id="md-modal-body"></div>' +
+        '<div class="form-actions"><button type="button" class="btn-ghost" id="md-close-btn"></button></div></div>';
+      ov.addEventListener('click', function(e){ if(e.target === ov) ov.classList.remove('open'); });
+      document.body.appendChild(ov);
+      ov.querySelector('#md-close-btn').addEventListener('click', function(){ ov.classList.remove('open'); });
+      document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && ov.classList.contains('open')) ov.classList.remove('open'); });
+    }
+    ov.querySelector('#md-modal-title').textContent = lbl('Dynamique macro — administration', 'Macro dynamics — admin');
+    ov.querySelector('#md-close-btn').textContent = lbl('Fermer', 'Close');
+    ov.querySelector('#md-modal-body').innerHTML =
+      '<div class="cb-auto">' +
+        '<div class="cb-form-head"><b>' + lbl('Calcul automatique', 'Automatic computation') + '</b> · ' +
+          lbl('recalcul complet après chaque collecte Macro par pays (toutes les heures à :35)', 'full recomputation after each Macro by country collection (hourly at :35)') + '</div>' +
+        '<div class="cb-auto-row"><button type="button" class="btn-ghost" id="md-run-btn">' + lbl('↻ Recalculer les scores', '↻ Recompute scores') + '</button><span class="cb-form-msg" id="md-job-msg"></span></div>' +
+        '<div class="cb-form-head">' + lbl('Dernier calcul', 'Last computation') + '</div><div id="md-log">' + logHtml() + '</div>' +
+      '</div>';
+    ov.querySelector('#md-run-btn').addEventListener('click', function(e){ runJob(e.currentTarget); });
+    ov.classList.add('open');
+    loadLog();
+  }
+  async function runJob(btn){
+    var msg = document.getElementById('md-job-msg');
+    btn.disabled = true; msg.className = 'cb-form-msg'; msg.textContent = lbl('Calcul en cours…', 'Computing…');
+    try {
+      var d = await authedFetch('/api/cron/macro?scores=1');
+      msg.className = 'cb-form-msg ok';
+      msg.textContent = '✓ ' + d.rows + lbl(' scores calculés · ', ' scores computed · ') + d.written + lbl(' écrits', ' written') +
+        (d.missing && d.missing.length ? ' · ' + lbl('sans données : ', 'no data: ') + d.missing.join(', ') : '');
+      await load(true);
+    } catch(e){
+      msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);
+    } finally {
+      btn.disabled = false; loadLog();
+      if(window.freshInvalidate) window.freshInvalidate('macro-scores');
+      if(window.adminAlertsLoad) window.adminAlertsLoad();
+    }
+  }
+
+  // ── Événements ─────────────────────────────────────────────────────────────
+  document.addEventListener('click', function(e){
+    var t = e.target; if(!t || !t.closest) return;
+    if(t.id === 'md-admin-btn'){ openAdmin(); return; }
+    if(!t.closest('#page-mk-macro')) return;
+    var s = t.closest('[data-md-sort]'); if(s){ sortBy = s.getAttribute('data-md-sort'); render(); return; }
+    if(t.closest('[data-md-close]')){ select(null); return; }
+    if(t.closest('[data-md-more]')){ var box = t.closest('.md-movers'); if(box) box.classList.add('all'); t.closest('[data-md-more]').remove(); return; }
+    if(t.closest('#md-pair-swap')){ var x = pair.base; pair.base = pair.quote; pair.quote = x; render(); return; }
+    var row = t.closest('.md-row'); if(row) select(row.getAttribute('data-md-cur'));
+  });
+  document.addEventListener('change', function(e){
+    var t = e.target; if(!t) return;
+    if(t.id === 'md-pair-base'){ pair.base = t.value; if(pair.quote === pair.base){ pair.quote = CURS.map(function(m){ return m.cur; }).filter(function(c){ return c !== pair.base && data && data.last[c]; })[0]; } render(); }
+    if(t.id === 'md-pair-quote'){ pair.quote = t.value; if(pair.quote === pair.base){ pair.base = CURS.map(function(m){ return m.cur; }).filter(function(c){ return c !== pair.quote && data && data.last[c]; })[0]; } render(); }
+  });
+  document.addEventListener('keydown', function(e){
+    var el = e.target;
+    if(el && el.matches && el.matches('.md-row') && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); select(el.getAttribute('data-md-cur')); }
+  });
+
+  function onShow(){ load(!!loadError); checkAdmin(); }
+
+  try {
+    var client = getSb();
+    if(client) client.auth.onAuthStateChange(function(event){
+      setTimeout(function(){
+        if(event === 'SIGNED_OUT'){ data = null; loadError = null; selected = null; isAdmin = false; adminCheckedFor = null; lastLog = null; render(); return; }
+        if(event === 'TOKEN_REFRESHED') return;
+        if(typeof currentPage !== 'undefined' && currentPage === 'mk-macro') onShow();
+      }, 0);
+    });
+  } catch(e){}
+
+  window.mdOnShow = onShow;
+  window.mdRender = render;
+  window.mdReload = function(){ loadError = null; load(true); };
+})();
+
+// ═════════════════════════════════════════════════════════════════════════════
 //  FRAÎCHEUR DES DONNÉES (pages Marchés, visible par les clients)
 //  « ● Mis à jour il y a X » basé sur la dernière collecte RÉUSSIE (data_fetch_log,
 //  lisible par les utilisateurs connectés). Vert : à jour ; orange : en retard ;
@@ -1589,7 +2134,8 @@
   var JOBS = {
     'cb-rates': { okMs: 2 * H, redMs: D },        // collecte horaire
     'cot':      { okMs: 8 * D, redMs: 7 * D },    // collecte hebdomadaire (samedi)
-    'macro':    { okMs: 2 * H, redMs: D }         // collecte horaire (macro par pays)
+    'macro':    { okMs: 2 * H, redMs: D },        // collecte horaire (macro par pays)
+    'macro-scores': { okMs: 2 * H, redMs: D }     // scores recalculés après chaque collecte macro
   };
   var OK = ['ok', 'partial', 'alert'];
   var cache = {}, pending = {};
