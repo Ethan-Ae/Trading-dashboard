@@ -22,9 +22,14 @@ Quand on me demande de **modifier** quoi que ce soit, je ne dois **JAMAIS** supp
   appelables depuis les `onclick` inline.
 - **Supabase** (auth + données) · **Stripe** (paiements) · déployé sur **Vercel**
   (`onertrade.ch` / `www.onertrade.ch`).
-- ⚠️ **OneDrive** : le repo est synchronisé entre deux Macs → risque de perte.
-  Vérifier l'intégrité (`wc -l index.html`, marqueurs `renderQuarterly`/`lp-hero`/
-  `RESULT_OPTIONS`) puis **commit + push rapidement** après chaque travail.
+- 📁 **Dossier de travail : `~/Projects/Trading-dashboard` uniquement** (clone git de
+  `github.com/Ethan-Ae/Trading-dashboard`). **Jamais** l'ancien dossier OneDrive
+  (`~/Library/CloudStorage/OneDrive-Personnel/OneRtrade/OneRtrade`) : sa synchro a
+  déjà corrompu des objets git. Chemins, commandes (`pbcopy`, git, scripts) et
+  commits pointent toujours vers `~/Projects/Trading-dashboard`.
+- Avant chaque commit, vérifier l'intégrité (`wc -l index.html`, marqueurs
+  `renderQuarterly`/`lp-hero`/`RESULT_OPTIONS`) puis **commit + push rapidement**
+  après chaque travail.
 - **Node n'est pas installé** localement → valider via la preview (serveur statique
   Python, port 5173), pas via npm/node.
 
