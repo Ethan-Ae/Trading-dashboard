@@ -361,3 +361,5 @@ body[data-space="markets"] .topbar-right > .btn-add { display: none !important; 
   .md-pair .cb-detail-head { flex-direction: column; }
   .md-bar { width: 80px; }
 }
+/* Réservée à l'admin par défaut : bouton du menu visible seulement si le serveur autorise l'accès */
+body:not(.md-allowed) .topbar .nav-pill[data-mk-page="mk-macro"] { display: none !important; }

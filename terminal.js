@@ -1590,7 +1590,10 @@
 
 // ═════════════════════════════════════════════════════════════════════════════
 //  MARCHÉS › DYNAMIQUE MACRO
-//  Lecture : macro_scores (+ macro_series pour les libellés) — RLS : connectés.
+//  Lecture : UNIQUEMENT via /api/macro-scores (serveur : compte admin, ou tout
+//  compte connecté si le réglage macro_dynamics_public est activé — même
+//  logique que Polymarket). Réservée à l'admin par défaut ; le bouton du menu
+//  est masqué pour les comptes sans accès.
 //  Écriture : uniquement /api/cron/macro (recalcul après chaque collecte ;
 //  ?scores=1 pour le compte admin). Méthode : api/_lib/macro-scores.js.
 //  Classement des 8 devises, variation 1 mois (signal principal), détail par
@@ -1599,7 +1602,7 @@
 (function(){
   'use strict';
 
-  var API_ADMIN = '/api/admin/central-banks';    // GET → { admin } (vérifié côté serveur)
+  var API = '/api/macro-scores';                 // GET → { allowed, admin, public, … } (vérifié côté serveur)
   var MONTHS_SHOWN = 12;
   var CURS = [
     { cur: 'USD', flag: '🇺🇸', fr: 'États-Unis',       en: 'United States' },
@@ -1627,7 +1630,7 @@
 
   var data = null, loading = false, loadError = null;   // data = { hist, last, details, names }
   var selected = null, sortBy = 'score', pair = { base: 'EUR', quote: 'USD' };
-  var isAdmin = false, adminCheckedFor = null, lastLog = null;
+  var isAdmin = false, isPublic = false, allowed = null, accessFor = null, lastLog = null;   // allowed : null = pas encore vérifié
   var charts = { detail: null, pair: null };
 
   // ── Utilitaires ────────────────────────────────────────────────────────────
@@ -1660,46 +1663,46 @@
     return null;
   }
 
-  // ── Lecture ────────────────────────────────────────────────────────────────
-  async function readAll(build){
-    var out = [];
-    for(var from = 0; ; from += 1000){
-      var r = await build().range(from, from + 999);
-      if(r.error) throw r.error;
-      out = out.concat(r.data || []);
-      if(!r.data || r.data.length < 1000) return out;
+  // ── Accès (menu + page) ────────────────────────────────────────────────────
+  function applyAccess(d){
+    isAdmin = !!d.admin; isPublic = !!d.public; allowed = !!d.allowed;
+    document.body.classList.toggle('md-allowed', allowed);
+    var b = document.getElementById('md-admin-btn'); if(b) b.style.display = isAdmin ? '' : 'none';
+  }
+  async function checkAccess(force){
+    var u = getUser();
+    if(!u){ accessFor = null; applyAccess({}); allowed = null; return; }
+    if(accessFor === u.id && !force) return;
+    accessFor = u.id;
+    try { applyAccess(await authedFetch(API + '?check=1')); }
+    catch(e){ accessFor = null; applyAccess({}); }
+    // Accès retiré alors que la page est ouverte : retour à la vue d'ensemble
+    if(allowed === false && typeof currentPage !== 'undefined' && currentPage === 'mk-macro' && window.termSwitchSpace){
+      var ov = document.querySelector('.topbar .nav-pill[data-mk-page="mk-overview"]');
+      if(ov) ov.click();
     }
+    render();
   }
 
+  // ── Lecture (serveur) ──────────────────────────────────────────────────────
   async function load(force){
-    var client = getSb();
-    if(!client || !getUser() || loading) { render(); return; }
+    if(!getUser() || loading) { render(); return; }
     if(data && !force) { render(); return; }
     loading = true; loadError = null; render();
     try {
-      // 13 mois : 12 mois affichés + la variation sur 1 mois du premier point
-      var since = addMonths(new Date().toISOString().slice(0, 10), -(MONTHS_SHOWN + 1));
-      var rows = await readAll(function(){
-        return client.from('macro_scores').select('currency, score_date, inflation, emploi, croissance, sentiment, total')
-          .gte('score_date', since).order('currency', { ascending: true }).order('score_date', { ascending: true });
-      });
+      var d = await authedFetch(API);
+      applyAccess(d);
+      if(!d.allowed){ data = null; return; }
       var hist = {};
-      rows.forEach(function(r){ if(isNum(r.total)) (hist[r.currency] = hist[r.currency] || []).push(r); });
-      var last = {}, dates = {};
+      (d.hist || []).forEach(function(r){ if(isNum(r.total)) (hist[r.currency] = hist[r.currency] || []).push(r); });
+      var last = {};
       Object.keys(hist).forEach(function(c){
-        var h = hist[c], l = h[h.length - 1], prev = atOrBefore(h, addMonths(l.score_date, -1));
-        last[c] = { now: l, prev: prev };
-        dates[l.score_date] = true; if(prev) dates[prev.score_date] = true;
+        var h = hist[c], l = h[h.length - 1];
+        last[c] = { now: l, prev: atOrBefore(h, addMonths(l.score_date, -1)) };
       });
-      // Détail (z par série, poids appliqués) : seulement aux dates utiles
       var details = {}, names = {};
-      var dl = Object.keys(dates);
-      if(dl.length){
-        var dr = await client.from('macro_scores').select('currency, score_date, details').in('score_date', dl);
-        if(!dr.error) (dr.data || []).forEach(function(r){ details[r.currency + '|' + r.score_date] = r.details || null; });
-        var sr = await client.from('macro_series').select('series_key, name, name_en, category, currency').not('series_key', 'is', null);
-        if(!sr.error) (sr.data || []).forEach(function(s){ names[s.series_key] = s; });
-      }
+      (d.details || []).forEach(function(r){ details[r.currency + '|' + r.score_date] = r.details || null; });
+      (d.names || []).forEach(function(x){ names[x.series_key] = x; });
       data = { hist: hist, last: last, details: details, names: names };
     } catch(e){
       console.error('[Dynamique macro] lecture échec', e);
@@ -1973,6 +1976,7 @@
     if(adminBtn) adminBtn.style.display = isAdmin ? '' : 'none';
     destroy('detail'); destroy('pair');
     if(!getUser()){ body.innerHTML = '<div class="cb-state">' + lbl('Connecte-toi pour voir les données.', 'Log in to see the data.') + '</div>'; return; }
+    if(allowed === false){ body.innerHTML = '<div class="cb-state">' + lbl('Cette page n’est pas encore disponible.', 'This page is not available yet.') + '</div>'; return; }
     if(loadError){
       body.innerHTML = '<div class="cb-state">' + lbl('Impossible de charger les scores.', 'Could not load the scores.') +
         ' <button type="button" class="btn-ghost" onclick="mdReload()">' + lbl('↻ Réessayer', '↻ Retry') + '</button></div>';
@@ -2006,22 +2010,30 @@
     var r = await client.auth.getSession();
     return (r && r.data && r.data.session) ? r.data.session.access_token : null;
   }
-  async function authedFetch(url){
+  async function authedFetch(url, opts){
     var token = await accessToken();
     if(!token) throw new Error(lbl('Session expirée — reconnecte-toi.', 'Session expired — please log in again.'));
-    var res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+    opts = opts || {};
+    var res = await fetch(url, { method: opts.method || 'GET', body: opts.body,
+      headers: Object.assign({ Authorization: 'Bearer ' + token }, opts.headers || {}) });
     var d = await res.json().catch(function(){ return {}; });
     if(!res.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + res.status));
     return d;
   }
-  async function checkAdmin(){
-    var u = getUser();
-    if(!u){ isAdmin = false; adminCheckedFor = null; return; }
-    if(adminCheckedFor === u.id) return;
-    adminCheckedFor = u.id;
-    try { var d = await authedFetch(API_ADMIN); isAdmin = !!d.admin; }
-    catch(e){ isAdmin = false; adminCheckedFor = null; }
-    var b = document.getElementById('md-admin-btn'); if(b) b.style.display = isAdmin ? '' : 'none';
+  async function setPublic(cb){
+    var msg = document.getElementById('md-public-msg');
+    var want = cb.checked;
+    if(want && !confirm(lbl('Ouvrir la Dynamique macro à TOUS les clients ?', 'Open Macro dynamics to ALL customers?'))){ cb.checked = false; return; }
+    cb.disabled = true; msg.className = 'cb-form-msg'; msg.textContent = lbl('Enregistrement…', 'Saving…');
+    try {
+      var d = await authedFetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ public: want }) });
+      isPublic = !!d.public;
+      msg.className = 'cb-form-msg ok';
+      msg.textContent = isPublic ? lbl('✓ Visible par les clients', '✓ Visible to customers') : lbl('✓ Visible uniquement par toi', '✓ Visible to you only');
+    } catch(e){
+      cb.checked = !want;
+      msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);
+    } finally { cb.disabled = false; }
   }
   function logHtml(){
     if(!lastLog) return '<div class="cb-status cb-muted">' + lbl('Pas encore de calcul enregistré', 'No computation recorded yet') + '</div>';
@@ -2060,8 +2072,13 @@
           lbl('recalcul complet après chaque collecte Macro par pays (toutes les heures à :35)', 'full recomputation after each Macro by country collection (hourly at :35)') + '</div>' +
         '<div class="cb-auto-row"><button type="button" class="btn-ghost" id="md-run-btn">' + lbl('↻ Recalculer les scores', '↻ Recompute scores') + '</button><span class="cb-form-msg" id="md-job-msg"></span></div>' +
         '<div class="cb-form-head">' + lbl('Dernier calcul', 'Last computation') + '</div><div id="md-log">' + logHtml() + '</div>' +
+        '<label class="cb-check"><input type="checkbox" id="md-public"' + (isPublic ? ' checked' : '') + '> ' +
+          lbl('Dynamique macro visible par les clients', 'Macro dynamics visible to customers') +
+          ' <span class="cb-muted">' + lbl('(décoché : page et menu réservés à ton compte)', '(unchecked: page and menu reserved to your account)') + '</span></label>' +
+        '<div class="cb-form-msg" id="md-public-msg"></div>' +
       '</div>';
     ov.querySelector('#md-run-btn').addEventListener('click', function(e){ runJob(e.currentTarget); });
+    ov.querySelector('#md-public').addEventListener('change', function(e){ setPublic(e.target); });
     ov.classList.add('open');
     loadLog();
   }
@@ -2104,15 +2121,16 @@
     if(el && el.matches && el.matches('.md-row') && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); select(el.getAttribute('data-md-cur')); }
   });
 
-  function onShow(){ load(!!loadError); checkAdmin(); }
+  function onShow(){ checkAccess(false); load(!!loadError); }
 
   try {
     var client = getSb();
     if(client) client.auth.onAuthStateChange(function(event){
       setTimeout(function(){
-        if(event === 'SIGNED_OUT'){ data = null; loadError = null; selected = null; isAdmin = false; adminCheckedFor = null; lastLog = null; render(); return; }
+        if(event === 'SIGNED_OUT'){ data = null; loadError = null; selected = null; accessFor = null; applyAccess({}); allowed = null; lastLog = null; render(); return; }
         if(event === 'TOKEN_REFRESHED') return;
-        if(typeof currentPage !== 'undefined' && currentPage === 'mk-macro') onShow();
+        checkAccess(false);   // affiche ou masque le bouton du menu dès la connexion
+        if(typeof currentPage !== 'undefined' && currentPage === 'mk-macro') load(!!loadError);
       }, 0);
     });
   } catch(e){}
@@ -2120,6 +2138,7 @@
   window.mdOnShow = onShow;
   window.mdRender = render;
   window.mdReload = function(){ loadError = null; load(true); };
+  window.mdCheckAccess = checkAccess;
 })();
 
 // ═════════════════════════════════════════════════════════════════════════════
