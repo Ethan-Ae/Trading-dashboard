@@ -1736,10 +1736,32 @@
     Object.keys(det.z).forEach(function(k){ var c = catOf(k); n[c] = (n[c] || 0) + 1; });
     Object.keys(det.z).forEach(function(k){
       var c = catOf(k), w = det.w && isNum(det.w[c]) ? Number(det.w[c]) : 0;
-      out[k] = 100 / 3 * w * Number(det.z[k]) / n[c];
+      // Poids de la série dans sa catégorie (après plafond 50 %) ; à défaut, poids égaux
+      var sw = det.sw && isNum(det.sw[k]) ? Number(det.sw[k]) : 1 / n[c];
+      out[k] = 100 / 3 * w * Number(det.z[k]) * sw;
     });
     return out;
   }
+  // Confiance faible : raisons lisibles
+  var WHY = {
+    cats:   { fr: 'moins de 2 catégories disponibles', en: 'fewer than 2 categories available' },
+    short:  { fr: 'au moins une série exclue faute d’historique', en: 'at least one series excluded for short history' },
+    single: { fr: 'une catégorie repose sur une seule série', en: 'a category relies on a single series' }
+  };
+  function lowConf(c){
+    var l = data && data.last[c], det = l ? data.details[c + '|' + l.now.score_date] : null;
+    return det && det.conf === 'low' ? (det.why || []) : null;
+  }
+  function confBadge(c){
+    var why = lowConf(c);
+    if(!why) return '';
+    var tip = lbl('Confiance faible : ', 'Low confidence: ') + why.map(function(w){ return WHY[w] ? lbl(WHY[w].fr, WHY[w].en) : w; }).join(' ; ');
+    return '<span class="md-conf" title="' + esc(tip) + '">' + lbl('confiance faible', 'low confidence') + '</span>';
+  }
+  var XREASON = {
+    short: { fr: 'exclue : historique insuffisant', en: 'excluded: history too short' },
+    stale: { fr: 'exclue : plus publiée récemment', en: 'excluded: not published recently' }
+  };
   function catOf(key){ var s = data && data.names[key]; return s ? s.category : 'autre'; }
   function seriesName(key){ var s = data && data.names[key]; return s ? lbl(s.name, s.name_en || s.name) : key; }
 
@@ -1803,7 +1825,7 @@
       var miss = det && det.miss ? det.miss : CATS.filter(function(k){ return !isNum(l[k.id]); }).map(function(k){ return k.id; });
       h += '<tr class="cb-row md-row' + (selected === c ? ' sel' : '') + '" tabindex="0" data-md-cur="' + c + '">' +
         '<td class="num cb-muted mono">' + (i + 1) + '</td>' +
-        '<td><span class="cb-flag">' + m.flag + '</span><span class="cb-cur">' + c + '</span></td>' +
+        '<td><span class="cb-flag">' + m.flag + '</span><span class="cb-cur">' + c + '</span>' + confBadge(c) + '</td>' +
         '<td class="num mono md-score ' + tone(l.total, 5) + '">' + fmtScore(l.total, true) + '</td>' +
         '<td>' + scoreBar(l.total) + '</td>' +
         '<td class="num mono">' + deltaHtml(c, true) + '</td>' +
@@ -1822,8 +1844,8 @@
     h += '</tbody></table></div>';
     var any = scored[0] && data.last[scored[0]].now.score_date;
     h += '<div class="cb-source">' + (any ? lbl('Scores au ', 'Scores as of ') + '<span class="mono">' + fmtDate(any) + '</span> · ' : '') +
-      lbl('Par série : variation = dernière valeur − moyenne des 3 précédentes, divisée par l’écart-type des variations sur 3 ans (borné à ±3, signe inversé pour le chômage). Catégories pondérées : inflation 30 %, emploi 30 %, croissance 25 %, sentiment 15 % (poids d’une catégorie absente réparti sur les autres). Clique sur une devise pour le détail.',
-          'Per series: change = latest value − average of the previous 3, divided by the standard deviation of changes over 3 years (capped at ±3, sign flipped for unemployment). Category weights: inflation 30%, employment 30%, growth 25%, sentiment 15% (a missing category’s weight is spread over the others). Click a currency for details.') +
+      lbl('Par série : variation = dernière valeur − moyenne des 3 précédentes, divisée par l’écart-type des variations sur 3 ans (borné à ±3, signe inversé pour le chômage ; garde-fous : historique minimum, plancher d’écart-type, 50 % max par série). Catégories pondérées : inflation 30 %, emploi 30 %, croissance 25 %, sentiment 15 % (poids d’une catégorie absente réparti sur les autres). Clique sur une devise pour le détail.',
+          'Per series: change = latest value − average of the previous 3, divided by the standard deviation of changes over 3 years (capped at ±3, sign flipped for unemployment; safeguards: minimum history, std-dev floor, 50% max per series). Category weights: inflation 30%, employment 30%, growth 25%, sentiment 15% (a missing category’s weight is spread over the others). Click a currency for details.') +
       '</div>';
     return h;
   }
@@ -1879,6 +1901,11 @@
         '<div class="md-kpi-v mono ' + tone(v, 5) + '">' + fmtScore(v, true) + '</div>' +
         '<div class="md-kpi-s">' + lbl('1 mois : ', '1 month: ') + (d === null ? '—' : '<span class="md-delta ' + tone(d, .5) + '">' + fmtScore(d, true) + '</span>') + '</div></div>';
     }).join('') + '</div>';
+    var lw = lowConf(c);
+    if(lw){
+      h += '<div class="cb-source md-note md-conf-note"><span class="md-conf">' + lbl('confiance faible', 'low confidence') + '</span> ' +
+        esc(lw.map(function(w){ return WHY[w] ? lbl(WHY[w].fr, WHY[w].en) : w; }).join(' ; ')) + '.</div>';
+    }
     if(dNow && dNow.miss && dNow.miss.length){
       h += '<div class="cb-source md-note">' + lbl('Catégorie absente : ', 'Missing category: ') + esc(dNow.miss.map(function(x){ return lbl(CAT_LBL[x].fr, CAT_LBL[x].en); }).join(', ')) +
         lbl(' — poids réparti au prorata : ', ' — weight spread pro rata: ') +
@@ -1892,21 +1919,37 @@
       var movers = keys.map(function(k){
         return { k: k, zN: dNow.z[k], zP: dPrev && dPrev.z ? dPrev.z[k] : undefined, d: (cN[k] || 0) - (cP[k] || 0), c: cN[k] };
       }).sort(function(a, b){ return Math.abs(b.d) - Math.abs(a.d); });
+      // Séries exclues aujourd'hui (affichées en fin de tableau, avec la raison)
+      Object.keys(dNow.x || {}).forEach(function(k){ if(!(k in cN) && !keys.some(function(x){ return x === k; })) movers.push({ k: k, excl: dNow.x[k] }); });
+      movers.forEach(function(x){ if(dNow.x && dNow.x[x.k]) x.excl = dNow.x[x.k]; });
+      var info = function(k, i){ var a = dNow.s && dNow.s[k]; return a && isNum(a[i]) ? Number(a[i]) : null; };
+      var nfmt = function(v){ return v === null ? '—' : (Math.abs(v) >= 100 ? Math.round(v).toLocaleString(locale()) : Number(v.toFixed(Math.abs(v) >= 10 ? 1 : 3)).toLocaleString(locale(), { maximumFractionDigits: 3 })); };
       h += '<div class="cb-chart-card md-movers"><div class="cb-chart-title">' + lbl('Séries qui ont le plus fait bouger le score (1 mois)', 'Series that moved the score most (1 month)') + '</div>' +
         '<div class="md-mtable-wrap"><table class="cb-table md-mtable"><thead><tr><th>' + lbl('Série', 'Series') + '</th><th>' + lbl('Catégorie', 'Category') + '</th>' +
         '<th class="num">' + lbl('z il y a 1 mois', 'z 1 month ago') + '</th><th class="num">' + lbl('z actuel', 'z now') + '</th>' +
-        '<th class="num">' + lbl('Contribution', 'Contribution') + '</th><th class="num">' + lbl('Effet 1 mois', '1-month effect') + '</th></tr></thead><tbody>' +
+        '<th class="num">' + lbl('Contribution', 'Contribution') + '</th><th class="num">' + lbl('Effet 1 mois', '1-month effect') + '</th>' +
+        '<th class="num">' + lbl('Dernière', 'Latest') + '</th><th class="num">' + lbl('Moy. 3 préc.', 'Avg prev. 3') + '</th>' +
+        '<th class="num">' + lbl('Écart-type', 'Std dev') + '</th><th class="num">' + lbl('Variations', 'Changes') + '</th><th class="num">' + lbl('Poids cat.', 'Cat. weight') + '</th></tr></thead><tbody>' +
         movers.map(function(x, i){
           var cat = CAT_LBL[catOf(x.k)];
           var z = function(v){ return isNum(v) ? (Number(v) > 0 ? '+' : (Number(v) < 0 ? '−' : '')) + Math.abs(Number(v)).toFixed(2) : '<span class="cb-muted">—</span>'; };
+          var sw = dNow.sw && isNum(dNow.sw[x.k]) ? Math.round(Number(dNow.sw[x.k]) * 100) + ' %' : '—';
+          var stats = '<td class="num mono cb-muted">' + nfmt(info(x.k, 2)) + '</td><td class="num mono cb-muted">' + nfmt(info(x.k, 3)) + '</td>' +
+            '<td class="num mono cb-muted">' + nfmt(info(x.k, 1)) + '</td><td class="num mono cb-muted">' + (info(x.k, 0) === null ? '—' : info(x.k, 0)) + '</td>';
+          if(x.excl){
+            var r = XREASON[x.excl] || { fr: 'exclue', en: 'excluded' };
+            return '<tr class="md-excl' + (i >= 5 ? ' md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
+              '<td colspan="4" class="md-excl-why">' + esc(lbl(r.fr, r.en)) + '</td>' + stats + '<td class="num mono cb-muted">—</td></tr>';
+          }
           return '<tr class="' + (i >= 5 ? 'md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
             '<td class="num mono cb-muted">' + z(x.zP) + '</td><td class="num mono">' + z(x.zN) + '</td>' +
             '<td class="num mono">' + (isNum(x.c) ? fmtScore(x.c, true) : '—') + '</td>' +
-            '<td class="num mono"><span class="md-delta ' + tone(x.d, .5) + '">' + fmtScore(x.d, true) + '</span></td></tr>';
+            '<td class="num mono"><span class="md-delta ' + tone(x.d, .5) + '">' + fmtScore(x.d, true) + '</span></td>' + stats +
+            '<td class="num mono cb-muted">' + sw + '</td></tr>';
         }).join('') + '</tbody></table></div>' +
         (movers.length > 5 ? '<button type="button" class="btn-ghost md-more-btn" data-md-more="1">' + lbl('Voir toutes les séries', 'Show all series') + ' (' + movers.length + ')</button>' : '') +
-        '<div class="cb-source">' + lbl('z : écart de la dernière valeur à la moyenne des 3 précédentes, en écarts-types (±3 max ; chômage inversé). Contribution : points de score apportés par la série. Effet 1 mois : variation de cette contribution.',
-          'z: gap between the latest value and the average of the previous 3, in standard deviations (±3 max; unemployment inverted). Contribution: score points brought by the series. 1-month effect: change in that contribution.') + '</div></div>';
+        '<div class="cb-source">' + lbl('z : écart de la dernière valeur à la moyenne des 3 précédentes, en écarts-types (±3 max ; chômage inversé). Écart-type mesuré autour de zéro sur 3 ans, au minimum 1,5 × la précision de publication. Variations : nombre utilisé (minimum 24 mensuelles / 8 trimestrielles, sinon série exclue). Variations d’emplois mensuelles lissées sur 3 mois. Poids cat. : part de la série dans sa catégorie (50 % max si plusieurs séries). Contribution : points de score apportés par la série. Effet 1 mois : variation de cette contribution.',
+          'z: gap between the latest value and the average of the previous 3, in standard deviations (±3 max; unemployment inverted). Standard deviation measured around zero over 3 years, at least 1.5 × the publication precision. Changes: number used (at least 24 monthly / 8 quarterly, otherwise the series is excluded). Monthly job changes smoothed over 3 months. Cat. weight: the series’ share of its category (50% max with several series). Contribution: score points brought by the series. 1-month effect: change in that contribution.') + '</div></div>';
     } else {
       h += '<div class="cb-source md-note">' + lbl('Détail par série disponible après la migration 009 et le prochain calcul.', 'Per-series detail available after migration 009 and the next computation.') + '</div>';
     }

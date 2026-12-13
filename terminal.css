@@ -363,3 +363,11 @@ body[data-space="markets"] .topbar-right > .btn-add { display: none !important; 
 }
 /* Réservée à l'admin par défaut : bouton du menu visible seulement si le serveur autorise l'accès */
 body:not(.md-allowed) .topbar .nav-pill[data-mk-page="mk-macro"] { display: none !important; }
+/* Dynamique macro : confiance faible + séries exclues */
+.md-conf {
+  display: inline-block; margin-left: 8px; font: 600 .6rem inherit; padding: 2px 7px; border-radius: 999px;
+  color: #ff9f0a; border: 1px dashed rgba(255,159,10,.55); text-transform: uppercase; letter-spacing: .03em; vertical-align: 1px; cursor: help;
+}
+.md-conf-note .md-conf { margin: 0 6px 0 0; }
+.md-excl td { opacity: .65; }
+.md-excl-why { font-style: italic; color: var(--text3); font-size: .74rem; }

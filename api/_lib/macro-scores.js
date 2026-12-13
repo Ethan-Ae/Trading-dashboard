@@ -9,12 +9,23 @@
 //  trimestrielle n'avance que lorsqu'un nouveau trimestre est publié, elle
 //  n'est jamais rééchantillonnée en mensuel) :
 //   1. variation = dernière valeur − moyenne des 3 valeurs précédentes ;
+//      séries bruitées (variations d'emplois mensuelles) : lissées d'abord
+//      en moyenne sur 3 mois ;
 //   2. z = variation / écart-type des variations des 3 dernières années,
+//      mesuré autour de ZÉRO (une série en tendance régulière n'a pas un
+//      écart-type minuscule), avec un PLANCHER de 1,5 × la précision de
+//      publication (0,1 → 0,15 : un cran d'arrondi n'est pas un signal),
 //      borné à [−3, +3] ;
 //   3. signe inversé si « plus haut = moins bien » (chômage : good = −1) ;
-//  puis moyenne des z par catégorie, et moyenne pondérée des catégories
-//  (WEIGHTS) ramenée de −100 à +100 (z = ±3 ↔ ±100). Une catégorie sans
-//  série voit son poids réparti au prorata sur les autres (details.miss).
+//   4. série EXCLUE si moins de MIN_VARS variations dans la fenêtre de 3 ans
+//      (24 mensuelles / 8 trimestrielles) ou si elle n'est plus publiée ;
+//  puis moyenne des z par catégorie — une série ne peut pas peser plus que
+//  toutes les autres réunies (50 %), sans descendre sous la moitié de son
+//  poids normal — et moyenne pondérée des catégories (WEIGHTS) ramenée de
+//  −100 à +100 (z = ±3 ↔ ±100). Une catégorie sans série voit son poids
+//  réparti au prorata sur les autres (details.miss).
+//  Confiance faible (details.conf) : moins de 2 catégories, une série exclue
+//  faute d'historique, ou une catégorie qui repose sur une seule série.
 //
 //  Historique quotidien sur 3 ans, « en temps réel » : un jour J ne voit que
 //  les valeurs publiées au plus tard ce jour-là (released_at, sinon
@@ -32,7 +43,12 @@ const HISTORY_YEARS = 3;       // historique des scores quotidiens
 const SD_WINDOW_MONTHS = 36;   // écart-type des variations sur 3 ans
 const PREV_N = 3;              // moyenne des 3 valeurs précédentes
 const Z_CAP = 3;               // borne du z-score
-const MIN_VARS = { M: 12, Q: 6 };   // nb minimal de variations pour un écart-type fiable
+const MIN_VARS = { M: 24, Q: 8 };   // nb minimal de variations (fenêtre de 3 ans) ; sinon série exclue
+const SD_FLOOR_STEPS = 1.5;         // plancher d'écart-type = 1,5 × précision de publication
+const MAX_SHARE = 0.5;              // part maximale d'une série dans sa catégorie (si ≥ 2 séries)
+const SMOOTH_N = 3;                 // lissage des séries bruitées (moyenne sur 3 publications)
+// Séries bruitées : variations mensuelles d'un nombre d'emplois (USD, CAD, AUD…)
+const isNoisy = (s, freq) => freq === 'M' && s.unit === 'k' && s.transform === 'diff';
 // Une série sans nouvelle valeur depuis trop longtemps sort du calcul (série arrêtée)
 const STALE_MONTHS = { M: 4, Q: 8 };
 // Délai de publication estimé quand la date réelle est inconnue (reprise d'historique)
@@ -44,6 +60,7 @@ const utc = (d) => Date.parse(d + 'T00:00:00Z');
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const r2 = (v) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);
 const r1 = (v) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
+const r3 = (v) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 1000) / 1000);
 function addMonths(date, n) {
   const [y, m, d] = date.split('-').map(Number);
   const t = y * 12 + (m - 1) + n;
@@ -63,49 +80,94 @@ function availableAt(o, freq) {
   return Math.min(est, fetched);   // déjà en base au moment de la collecte
 }
 
-// ─── z-score d'une série à chacune de ses publications ───────────────────
-//  Renvoie [{ t, period, z, variation, sd }] où t = moment où la valeur
-//  (et toutes les précédentes) étaient connues.
-export function seriesEvents(obs, freq, invert) {
-  const pts = obs.filter((o) => o.value !== null && Number.isFinite(Number(o.value)))
+// Précision de publication : plus petit cran (1, 0,1, 0,01, 0,001) qui rend toutes les valeurs entières
+function stepOf(vals) {
+  for (let d = 0; d <= 3; d++) {
+    const f = 10 ** d;
+    if (vals.every((v) => Math.abs(v * f - Math.round(v * f)) < 1e-6)) return 1 / f;
+  }
+  return 0.001;
+}
+
+// ─── État d'une série à chacune de ses publications ──────────────────────
+//  Renvoie [{ t, period, z|null, reason, nvar, sd, last, mean3 }] où t =
+//  moment où la valeur (et toutes les précédentes) étaient connues ;
+//  z = null (reason 'short') tant que l'historique est insuffisant.
+export function seriesEvents(obs, freq, invert, opts = {}) {
+  const raw = obs.filter((o) => o.value !== null && Number.isFinite(Number(o.value)))
     .map((o) => ({ period: o.period_date, v: Number(o.value), a: availableAt(o, freq) }))
     .sort((a, b) => a.period.localeCompare(b.period));
+  // Lissage (séries bruitées) : moyenne des SMOOTH_N dernières publications
+  const pts = opts.smooth
+    ? raw.slice(SMOOTH_N - 1).map((p, j) => ({ ...p, v: raw.slice(j, j + SMOOTH_N).reduce((s, x) => s + x.v, 0) / SMOOTH_N }))
+    : raw;
   const vars = [];   // { period, d }
   const out = [];
   let known = -Infinity;
   for (let i = 0; i < pts.length; i++) {
     known = Math.max(known, pts[i].a);   // la valeur i n'est utilisable qu'avec toutes les précédentes
-    if (i < PREV_N) continue;
+    if (i < PREV_N) { out.push({ t: known, period: pts[i].period, z: null, reason: 'short', nvar: 0 }); continue; }
     const mean = (pts[i - 1].v + pts[i - 2].v + pts[i - 3].v) / PREV_N;
     const d = pts[i].v - mean;
     vars.push({ period: pts[i].period, d });
     const from = addMonths(pts[i].period, -SD_WINDOW_MONTHS);
     const win = vars.filter((x) => x.period > from).map((x) => x.d);
-    if (win.length < MIN_VARS[freq]) continue;
-    const m = win.reduce((s, x) => s + x, 0) / win.length;
-    const sd = Math.sqrt(win.reduce((s, x) => s + (x - m) ** 2, 0) / (win.length - 1));
+    const base = { t: known, period: pts[i].period, nvar: win.length, last: pts[i].v, mean3: mean };
+    if (win.length < MIN_VARS[freq]) { out.push({ ...base, z: null, reason: 'short' }); continue; }
+    // Écart-type autour de zéro (moyenne quadratique), avec plancher lié à la précision publiée
+    const rms = Math.sqrt(win.reduce((s, x) => s + x * x, 0) / win.length);
+    const rawWin = raw.filter((p) => p.period > from && p.period <= pts[i].period).map((p) => p.v);
+    const sd = Math.max(rms, SD_FLOOR_STEPS * stepOf(rawWin) / (opts.smooth ? SMOOTH_N : 1));
     let z = sd > 1e-12 ? d / sd : 0;
     z = Math.max(-Z_CAP, Math.min(Z_CAP, z)) * (invert ? -1 : 1);
-    out.push({ t: known, period: pts[i].period, z, variation: d, sd });
+    out.push({ ...base, z, reason: null, sd, variation: d });
   }
   return out;
 }
 
+// Poids des séries dans une catégorie : égaux, puis une série ne peut pas peser
+// plus que toutes les autres réunies (≤ 50 %), sans descendre sous la moitié de
+// son poids normal ; renormalisés (somme = 1).
+export function seriesWeights(zs) {
+  const n = zs.length;
+  const w = zs.map(() => 1 / n);
+  if (n >= 2) {
+    const a = zs.map((z, i) => w[i] * Math.abs(z));
+    const tot = a.reduce((s, x) => s + x, 0);
+    const i = a.indexOf(Math.max(...a));
+    if (tot > 0 && a[i] > MAX_SHARE * tot) {
+      const others = tot - a[i];
+      w[i] = Math.max(others / Math.abs(zs[i]), w[i] / 2);
+      const sw = w.reduce((s, x) => s + x, 0);
+      for (let k = 0; k < n; k++) w[k] /= sw;
+    }
+  }
+  return w;
+}
+
 // ─── Score d'une devise un jour donné, à partir des z disponibles ─────────
-export function combine(zByKey, catOfKey) {
+export function combine(zByKey, catOfKey, info = {}) {
   const byCat = {};
-  for (const [k, z] of Object.entries(zByKey)) (byCat[catOfKey[k]] ||= []).push(z);
-  const cats = {}, miss = [];
+  for (const [k, z] of Object.entries(zByKey)) (byCat[catOfKey[k]] ||= []).push([k, z]);
+  const cats = {}, miss = [], sw = {};
   for (const c of CATEGORIES) {
     const l = byCat[c];
-    if (l && l.length) cats[c] = l.reduce((s, x) => s + x, 0) / l.length;
-    else miss.push(c);
+    if (!l || !l.length) { miss.push(c); continue; }
+    const w = seriesWeights(l.map((x) => x[1]));
+    cats[c] = l.reduce((s, x, i) => s + w[i] * x[1], 0);
+    l.forEach((x, i) => { sw[x[0]] = Math.round(w[i] * 1000) / 1000; });
   }
-  const wSum = CATEGORIES.filter((c) => cats[c] !== undefined).reduce((s, c) => s + WEIGHTS[c], 0);
+  const present = CATEGORIES.filter((c) => cats[c] !== undefined);
+  const wSum = present.reduce((s, c) => s + WEIGHTS[c], 0);
   if (!wSum) return null;
   const w = {};
   let tot = 0;
-  for (const c of CATEGORIES) if (cats[c] !== undefined) { w[c] = WEIGHTS[c] / wSum; tot += w[c] * cats[c]; }
+  for (const c of present) { w[c] = WEIGHTS[c] / wSum; tot += w[c] * cats[c]; }
+  // Confiance
+  const why = [];
+  if (present.length < 2) why.push('cats');
+  if (Object.values(info.x || {}).includes('short')) why.push('short');
+  if (present.some((c) => byCat[c].length === 1)) why.push('single');
   const scale = (z) => (100 * z) / Z_CAP;
   return {
     total: r1(scale(tot)),
@@ -113,7 +175,12 @@ export function combine(zByKey, catOfKey) {
     details: {
       z: Object.fromEntries(Object.entries(zByKey).map(([k, z]) => [k, r2(z)])),
       w: Object.fromEntries(Object.entries(w).map(([c, x]) => [c, Math.round(x * 1000) / 1000])),
+      sw,                                   // poids de chaque série dans sa catégorie (après plafond)
       miss,
+      s: info.s || {},                      // par série : [variations, écart-type, dernière, moy. 3 préc.]
+      x: info.x || {},                      // séries exclues : 'short' (historique) | 'stale' (plus publiée)
+      conf: why.length ? 'low' : 'ok',
+      why,
     },
   };
 }
@@ -150,7 +217,7 @@ export async function runScores({ sb, now = new Date() }) {
   let series;
   try {
     series = await readAll(() => sb.from('macro_series')
-      .select('id, series_key, currency, category, frequency, good, higher_is_better, active')
+      .select('id, series_key, currency, category, frequency, unit, transform, good, higher_is_better, active')
       .not('series_key', 'is', null).order('id', { ascending: true }));
   } catch (e) { throw new Error('macro_series (lecture) : ' + e.message); }
   series = series.filter((s) => s.active !== false && SCORE_CURRENCIES.includes(s.currency) && WEIGHTS[s.category] !== undefined);
@@ -174,7 +241,7 @@ export async function runScores({ sb, now = new Date() }) {
   for (const s of series) {
     const freq = freqOf(s);
     const invert = s.good === -1 || (s.good === null && s.higher_is_better === false);
-    const ev = seriesEvents(obs[s.id] || [], freq, invert);
+    const ev = seriesEvents(obs[s.id] || [], freq, invert, { smooth: isNoisy(s, freq) });
     if (!ev.length) continue;
     (perCur[s.currency] ||= []).push({ key: s.series_key, cat: s.category, freq, ev });
   }
@@ -191,22 +258,25 @@ export async function runScores({ sb, now = new Date() }) {
     let n = 0, last = null;
     for (let t = t0; t <= t1; t += DAY) {
       const endOfDay = t + DAY - 1;
-      const z = {};
+      const z = {}, sInfo = {}, xInfo = {};
       list.forEach((x, i) => {
         while (ptr[i] + 1 < x.ev.length && x.ev[ptr[i] + 1].t <= endOfDay) ptr[i]++;
         if (ptr[i] < 0) return;
         const e = x.ev[ptr[i]];
         // Série sans nouvelle valeur depuis trop longtemps : ignorée
-        if (addMonths(e.period, STALE_MONTHS[x.freq] + (x.freq === 'Q' ? 3 : 1)) < iso(t)) return;
+        if (addMonths(e.period, STALE_MONTHS[x.freq] + (x.freq === 'Q' ? 3 : 1)) < iso(t)) { xInfo[x.key] = 'stale'; return; }
+        sInfo[x.key] = [e.nvar, r3(e.sd ?? null), r3(e.last ?? null), r3(e.mean3 ?? null)];
+        if (e.z === null) { xInfo[x.key] = e.reason || 'short'; return; }
         z[x.key] = e.z;
       });
-      const c = combine(z, catOf);
+      const c = combine(z, catOf, { s: sInfo, x: xInfo });
       if (!c) continue;
       rows.push({ currency: cur, score_date: iso(t), inflation: c.cats.inflation, emploi: c.cats.emploi,
         croissance: c.cats.croissance, sentiment: c.cats.sentiment, total: c.total, details: c.details, computed_at: computedAt });
       n++; last = c;
     }
-    result.currencies[cur] = { days: n, total: last ? last.total : null, miss: last ? last.details.miss : null };
+    result.currencies[cur] = { days: n, total: last ? last.total : null, miss: last ? last.details.miss : null,
+      conf: last ? last.details.conf : null, excluded: last ? last.details.x : null };
   }
   result.rows = rows.length;
 
