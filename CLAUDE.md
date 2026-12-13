@@ -30,8 +30,9 @@ Quand on me demande de **modifier** quoi que ce soit, je ne dois **JAMAIS** supp
 - Avant chaque commit, vérifier l'intégrité (`wc -l index.html`, marqueurs
   `renderQuarterly`/`lp-hero`/`RESULT_OPTIONS`) puis **commit + push rapidement**
   après chaque travail.
-- **Node n'est pas installé** localement → valider via la preview (serveur statique
-  Python, port 5173), pas via npm/node.
+- **Node est installé** localement (`/usr/local/bin/node`, v24) : utilisable pour des
+  scripts de vérification. L'app se valide via la preview (serveur statique Python,
+  port 5173) ; les endpoints `api/` ne tournent pas en local (pas de credentials).
 
 ## i18n & devise
 
