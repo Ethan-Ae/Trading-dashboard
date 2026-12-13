@@ -92,6 +92,14 @@
             '<button type="button" class="btn-ghost cb-edit-btn" id="cb-edit-btn" style="display:none" data-fr="✏️ Modifier" data-en="✏️ Edit"></button>' +
           '</div>' +
           '<div id="cb-body"></div>';
+      } else if(p.id === 'mk-cot'){
+        page.innerHTML =
+          '<div class="mk-head mk-head-row">' +
+            '<div><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div>' +
+            '<div class="mk-sub" id="cot-updated"></div></div>' +
+            '<button type="button" class="btn-ghost cb-edit-btn" id="cot-admin-btn" style="display:none" data-fr="⚙️ Admin" data-en="⚙️ Admin"></button>' +
+          '</div>' +
+          '<div id="cot-body"></div>';
       } else {
         page.innerHTML =
           '<div class="mk-head"><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div></div>' +
@@ -112,6 +120,7 @@
       el.textContent = lbl(el.getAttribute('data-fr'), el.getAttribute('data-en'));
     });
     if(window.cbRender) window.cbRender();
+    if(window.cotRender) window.cotRender();
   }
 
   // ── Affichage de l'espace actif ────────────────────────────────────────────
@@ -138,6 +147,7 @@
     var space = spaceOfPage(page);
     lastPage[space] = page;
     if(page === 'mk-cb' && window.cbOnShow) window.cbOnShow();
+    if(page === 'mk-cot' && window.cotOnShow) window.cotOnShow();
     if(space !== currentSpace){
       currentSpace = space;
       storeSpace(space);
@@ -769,4 +779,417 @@
   window.cbRender = render;
   window.cbSelect = select;
   window.cbReload = function(){ loadError = null; load(); };
+})();
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  MARCHÉS › COT (Commitments of Traders — CFTC)
+//  Lecture : cot_reports + data_fetch_log (RLS : utilisateurs connectés).
+//  Écriture : uniquement /api/cron/cot (serveur : cron Vercel ou compte admin).
+//  Indice COT = position du net dans sa fourchette des 3 dernières années
+//  (glissantes, à la date de chaque rapport) : 0 = plus bas, 100 = plus haut.
+// ═════════════════════════════════════════════════════════════════════════════
+(function(){
+  'use strict';
+
+  var API_ADMIN = '/api/admin/central-banks';    // GET → { admin } (vérifié côté serveur)
+  var COLS_FULL = 'report_date, currency, net, change_week, lev_net, lev_change_week, am_net, am_change_week';
+  var COLS_BASE = 'report_date, currency, net, change_week';
+  var WINDOW_DAYS = 3 * 365 + 1;
+  var CURS = [
+    { cur: 'EUR', flag: '🇪🇺', fr: 'Euro FX · CME',              en: 'Euro FX · CME' },
+    { cur: 'GBP', flag: '🇬🇧', fr: 'Livre sterling · CME',       en: 'British pound · CME' },
+    { cur: 'JPY', flag: '🇯🇵', fr: 'Yen japonais · CME',         en: 'Japanese yen · CME' },
+    { cur: 'CHF', flag: '🇨🇭', fr: 'Franc suisse · CME',         en: 'Swiss franc · CME' },
+    { cur: 'CAD', flag: '🇨🇦', fr: 'Dollar canadien · CME',      en: 'Canadian dollar · CME' },
+    { cur: 'AUD', flag: '🇦🇺', fr: 'Dollar australien · CME',    en: 'Australian dollar · CME' },
+    { cur: 'NZD', flag: '🇳🇿', fr: 'Dollar néo-zélandais · CME', en: 'NZ dollar · CME' },
+    { cur: 'USD', flag: '🇺🇸', fr: 'Indice dollar · ICE',        en: 'US dollar index · ICE', label: 'USD (DXY)' }
+  ];
+  var META = {}; CURS.forEach(function(c){ META[c.cur] = c; });
+  var SERIES = [
+    { key: 'net',    color: '#ff9f0a', fr: 'Non-commerciaux (Legacy)', en: 'Non-commercials (Legacy)' },
+    { key: 'lev_net', color: '#0a84ff', fr: 'Leveraged funds (TFF)',   en: 'Leveraged funds (TFF)' },
+    { key: 'am_net',  color: '#bf5af2', fr: 'Asset managers (TFF)',    en: 'Asset managers (TFF)' }
+  ];
+
+  var data = null, loadError = null, loading = false, hasTff = true;
+  var isAdmin = false, adminCheckedFor = null, lastLog = null;
+  var selected = null, hidden = {}, charts = [];
+
+  // ── Utilitaires ────────────────────────────────────────────────────────────
+  function lbl(fr, en){ return (typeof L === 'function') ? L(fr, en) : fr; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function getSb(){ try { return (typeof sb !== 'undefined') ? sb : null; } catch(e){ return null; } }
+  function getUser(){ try { return (typeof currentUser !== 'undefined') ? currentUser : null; } catch(e){ return null; } }
+  function locale(){ return lbl('fr-FR', 'en-US'); }
+  function utc(s){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; }
+  function fmtDay(t, opts){ return t === null ? '—' : new Date(t).toLocaleDateString(locale(), Object.assign({ timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' }, opts || {})); }
+  function fmtDate(s){ return fmtDay(utc(s)); }
+  // Le rapport (positions du mardi) est publié le vendredi suivant
+  function pubDate(s){ var t = utc(s); return t === null ? '—' : fmtDay(t + 3 * 86400000, { weekday: 'short' }); }
+  function isNum(v){ return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)); }
+  function fmtInt(v, signed){
+    if(!isNum(v)) return '—';
+    var n = Number(v), s = Math.abs(n).toLocaleString(locale());
+    return (n < 0 ? '−' : (signed && n > 0 ? '+' : '')) + s;
+  }
+  function cls(v){ return !isNum(v) ? 'flat' : (Number(v) > 0 ? 'up' : (Number(v) < 0 ? 'down' : 'flat')); }
+  function curLabel(cur){ var m = META[cur]; return (m && m.label) || cur; }
+
+  // Indice COT pour chaque point de la série (fenêtre glissante de 3 ans)
+  // (null tant que l'historique disponible couvre moins d'un an : pas significatif)
+  var MIN_DAYS = 364;
+  function cotIndex(rows, key){
+    var out = [], start = 0, first = rows.length ? utc(rows[0].report_date) : 0;
+    for(var i = 0; i < rows.length; i++){
+      var v = rows[i][key];
+      var t = utc(rows[i].report_date);
+      if(!isNum(v) || t - first < MIN_DAYS * 86400000){ out.push(null); continue; }
+      while(utc(rows[start].report_date) < t - WINDOW_DAYS * 86400000) start++;
+      var mn = Infinity, mx = -Infinity;
+      for(var j = start; j <= i; j++){ var x = rows[j][key]; if(isNum(x)){ x = Number(x); if(x < mn) mn = x; if(x > mx) mx = x; } }
+      out.push(mx > mn ? Math.round((Number(v) - mn) / (mx - mn) * 1000) / 10 : 50);
+    }
+    return out;
+  }
+
+  // ── Rendu du tableau ───────────────────────────────────────────────────────
+  function idxCell(v){
+    if(v === null || v === undefined) return '<span class="cb-muted">—</span>';
+    var ext = v >= 90 ? ' hi' : (v <= 10 ? ' lo' : '');
+    var tip = v >= 90 ? lbl('Extrême haut (≥ 90) : positionnement acheteur record sur 3 ans', 'Extreme high (≥ 90): record long positioning over 3 years')
+            : v <= 10 ? lbl('Extrême bas (≤ 10) : positionnement vendeur record sur 3 ans', 'Extreme low (≤ 10): record short positioning over 3 years') : '';
+    return '<div class="cot-idx' + ext + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' +
+      '<span class="cot-idx-val mono">' + Math.round(v) + '</span>' +
+      '<span class="cot-idx-bar"><i style="left:' + Math.max(0, Math.min(100, v)) + '%"></i></span></div>';
+  }
+
+  function render(){
+    var body = document.getElementById('cot-body');
+    if(!body) return;
+    var adminBtn = document.getElementById('cot-admin-btn');
+    if(adminBtn) adminBtn.style.display = isAdmin ? '' : 'none';
+    var upd = document.getElementById('cot-updated');
+
+    if(!getUser()){ destroyCharts(); body.innerHTML = '<div class="cb-state">' + lbl('Connecte-toi pour voir les données.', 'Log in to see the data.') + '</div>'; if(upd) upd.textContent = ''; return; }
+    if(loadError){
+      destroyCharts();
+      body.innerHTML = '<div class="cb-state">' + lbl('Impossible de charger les rapports COT.', 'Could not load COT reports.') +
+        ' <button type="button" class="btn-ghost" onclick="cotReload()">' + lbl('↻ Réessayer', '↻ Retry') + '</button></div>';
+      return;
+    }
+    if(data === null){ body.innerHTML = '<div class="cb-state">' + lbl('Chargement…', 'Loading…') + '</div>'; return; }
+    var latestAll = null;
+    CURS.forEach(function(c){ var s = data[c.cur]; if(s && s.length){ var d = s[s.length - 1].report_date; if(!latestAll || d > latestAll) latestAll = d; } });
+    if(!latestAll){ destroyCharts(); body.innerHTML = '<div class="cb-state">' + lbl('Aucune donnée pour le moment : la première collecte a lieu samedi à 08:00 UTC.', 'No data yet: the first collection runs on Saturday at 08:00 UTC.') + '</div>'; if(upd) upd.textContent = ''; return; }
+
+    if(upd) upd.textContent = lbl('Rapport du ', 'Report of ') + fmtDate(latestAll) + lbl(' · publié le ', ' · published ') + pubDate(latestAll);
+
+    var h = '<div class="cb-table-wrap"><table class="cb-table cot-table"><thead><tr>' +
+      '<th>' + lbl('Devise', 'Currency') + '</th>' +
+      '<th class="num">' + lbl('Net non-comm. (Legacy)', 'Net non-comm. (Legacy)') + '</th>' +
+      '<th class="num">' + lbl('Var. semaine', 'Weekly chg.') + '</th>' +
+      '<th>' + lbl('Indice COT 3 ans', 'COT index 3y') + '</th>' +
+      '<th class="num">' + lbl('Net leveraged funds', 'Net leveraged funds') + '</th>' +
+      '<th class="num">' + lbl('Var. semaine', 'Weekly chg.') + '</th>' +
+      '<th>' + lbl('Indice COT 3 ans', 'COT index 3y') + '</th>' +
+      '<th>' + lbl('Rapport', 'Report') + '</th>' +
+      '</tr></thead><tbody>';
+    CURS.forEach(function(c){
+      var s = data[c.cur] || [];
+      var r = s[s.length - 1];
+      if(!r){
+        h += '<tr><td><span class="cb-flag">' + c.flag + '</span><span class="cb-cur">' + esc(curLabel(c.cur)) + '</span></td><td colspan="7" class="cb-muted">' + lbl('Pas de données', 'No data') + '</td></tr>';
+        return;
+      }
+      var iL = cotIndex(s, 'net'), iF = cotIndex(s, 'lev_net');
+      var stale = r.report_date < latestAll;
+      h += '<tr class="cb-row' + (selected === c.cur ? ' sel' : '') + '" data-cot="' + c.cur + '" tabindex="0">' +
+        '<td><span class="cb-flag">' + c.flag + '</span><span class="cb-cur">' + esc(curLabel(c.cur)) + '</span><div class="cb-subdate">' + esc(lbl(c.fr, c.en)) + '</div></td>' +
+        '<td class="num mono cot-net ' + cls(r.net) + '">' + fmtInt(r.net) + '</td>' +
+        '<td class="num mono"><span class="cb-bps ' + cls(r.change_week) + '">' + fmtInt(r.change_week, true) + '</span></td>' +
+        '<td>' + idxCell(iL[iL.length - 1]) + '</td>' +
+        '<td class="num mono cot-net ' + cls(r.lev_net) + '">' + fmtInt(r.lev_net) + '</td>' +
+        '<td class="num mono"><span class="cb-bps ' + cls(r.lev_change_week) + '">' + fmtInt(r.lev_change_week, true) + '</span></td>' +
+        '<td>' + idxCell(iF[iF.length - 1]) + '</td>' +
+        '<td class="mono' + (stale ? ' cot-stale' : '') + '"' + (stale ? ' title="' + esc(lbl('Rapport plus ancien que les autres', 'Older report than the others')) + '"' : '') + '>' + fmtDate(r.report_date) + '</td>' +
+      '</tr>';
+    });
+    h += '</tbody></table></div>';
+    h += '<div class="cb-source">' + lbl('Source : CFTC (Commitments of Traders, futures) · publié le ', 'Source: CFTC (Commitments of Traders, futures) · published ') +
+      '<span class="mono">' + pubDate(latestAll) + '</span> · ' + lbl('positions au ', 'positions as of ') + '<span class="mono">' + fmtDate(latestAll) + '</span> · ' +
+      lbl('contrats · indice COT : 0 = plus bas sur 3 ans, 100 = plus haut ', 'contracts · COT index: 0 = 3-year low, 100 = 3-year high ') +
+      '(<span class="cot-key lo">≤ 10</span> <span class="cot-key hi">≥ 90</span> ' + lbl('extrêmes', 'extremes') + ') · ' +
+      lbl('clique sur une devise pour l’historique', 'click a currency for its history') + '</div>';
+    if(!hasTff) h += '<div class="cb-source"><b>' + lbl('Données TFF indisponibles (migration 006 non exécutée).', 'TFF data unavailable (migration 006 not run).') + '</b></div>';
+    h += '<div id="cot-detail"></div>';
+    destroyCharts();
+    body.innerHTML = h;
+    renderDetail();
+  }
+
+  // ── Détail d'une devise (au clic) ──────────────────────────────────────────
+  function destroyCharts(){ charts.forEach(function(c){ try { c.destroy(); } catch(e){} }); charts = []; }
+  function chartOk(){ return typeof Chart !== 'undefined'; }
+  function activeSeries(){ return SERIES.filter(function(s){ return hasTff || s.key === 'net'; }); }
+
+  function legendHtml(){
+    return '<div class="cot-legend" role="group" aria-label="' + esc(lbl('Courbes affichées', 'Visible series')) + '">' +
+      activeSeries().map(function(s){
+        var off = !!hidden[s.key];
+        return '<button type="button" class="cot-leg' + (off ? ' off' : '') + '" data-series="' + s.key + '" aria-pressed="' + (off ? 'false' : 'true') + '">' +
+          '<i style="background:' + s.color + '"></i>' + esc(lbl(s.fr, s.en)) + '</button>';
+      }).join('') + '</div>';
+  }
+
+  function renderDetail(){
+    var box = document.getElementById('cot-detail');
+    if(!box) return;
+    destroyCharts();
+    var s = selected && data ? (data[selected] || []) : [];
+    if(!selected || !s.length){ box.innerHTML = ''; return; }
+    var m = META[selected] || {};
+    var last = s[s.length - 1];
+    box.innerHTML = '<div class="cb-detail">' +
+      '<div class="cb-detail-head"><div><span class="cb-flag">' + (m.flag || '') + '</span><b>' + esc(curLabel(selected)) + '</b> · ' + esc(lbl(m.fr, m.en)) +
+        '<div class="cb-sub">' + lbl('Positions nettes sur 3 ans · dernier rapport ', 'Net positions over 3 years · latest report ') + '<span class="mono">' + fmtDate(last.report_date) + '</span></div></div>' +
+        '<button type="button" class="btn-ghost cb-detail-close" onclick="cotSelect(null)">✕</button></div>' +
+      legendHtml() +
+      '<div class="cb-chart-card"><div class="cb-chart-title">' + lbl('Position nette (contrats)', 'Net position (contracts)') + '</div><div class="cb-chart-box cot-net-box"><canvas id="cot-net"></canvas></div></div>' +
+      '<div class="cb-chart-card cot-idx-card"><div class="cb-chart-title">' + lbl('Indice COT 3 ans (0–100)', 'COT index 3y (0–100)') + '</div><div class="cb-chart-box cot-idx-box"><canvas id="cot-idx"></canvas></div></div>' +
+      '<div class="cb-source">' + lbl('Source : CFTC · publié le ', 'Source: CFTC · published ') + '<span class="mono">' + pubDate(last.report_date) + '</span>' +
+        (partialUntil(s) ? ' · ' + lbl('indice : avant le ', 'index: before ') + '<span class="mono">' + fmtDay(partialUntil(s)) + '</span>' + lbl(', calculé sur l’historique disponible (dès 1 an) au lieu de 3 ans', ', computed on the available history (from 1 year) instead of 3 years') : '') + '</div>' +
+      '</div>';
+    drawCharts(s);
+  }
+
+  // Date à partir de laquelle la fenêtre de l'indice couvre 3 ans complets (null si toujours le cas)
+  function partialUntil(s){
+    if(!s.length) return null;
+    var full = utc(s[0].report_date) + (WINDOW_DAYS - 7) * 86400000;
+    return utc(s[s.length - 1].report_date) > utc(s[0].report_date) ? Math.min(full, utc(s[s.length - 1].report_date)) : null;
+  }
+
+  // Zones « extrêmes » (< 10 et > 90) en fond du graphe de l'indice
+  var bandsPlugin = {
+    id: 'cotBands',
+    beforeDatasetsDraw: function(chart){
+      var y = chart.scales.y, a = chart.chartArea, ctx = chart.ctx;
+      if(!y || !a) return;
+      ctx.save();
+      ctx.fillStyle = 'rgba(48,209,88,.10)';
+      ctx.fillRect(a.left, y.getPixelForValue(100), a.right - a.left, y.getPixelForValue(90) - y.getPixelForValue(100));
+      ctx.fillStyle = 'rgba(255,69,58,.10)';
+      ctx.fillRect(a.left, y.getPixelForValue(10), a.right - a.left, y.getPixelForValue(0) - y.getPixelForValue(10));
+      ctx.restore();
+    }
+  };
+
+  function drawCharts(s){
+    if(!chartOk()) return;
+    var d = { color: '#aeaeb2', grid: 'rgba(255,255,255,.06)', font: { family: "'JetBrains Mono','SF Mono',Menlo,monospace", size: 11 } };
+    var narrow = window.innerWidth < 640;
+    var labels = s.map(function(r){ return fmtDay(utc(r.report_date), { day: undefined, month: 'short', year: '2-digit' }); });
+    var tipTitle = function(items){ return items.length ? fmtDate(s[items[0].dataIndex].report_date) : ''; };
+    var xAxis = { ticks: { color: d.color, font: d.font, maxTicksLimit: narrow ? 4 : 8, maxRotation: 0, autoSkipPadding: 14 }, grid: { display: false } };
+    function ds(ser, vals){ return { label: lbl(ser.fr, ser.en), data: vals, borderColor: ser.color, backgroundColor: ser.color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: .2, hidden: !!hidden[ser.key], spanGaps: true, _key: ser.key }; }
+    var ser = activeSeries();
+
+    var cvN = document.getElementById('cot-net');
+    if(cvN) charts.push(new Chart(cvN, {
+      type: 'line',
+      data: { labels: labels, datasets: ser.map(function(x){ return ds(x, s.map(function(r){ return isNum(r[x.key]) ? Number(r[x.key]) : null; })); }) },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { title: tipTitle, label: function(c){ return c.dataset.label + ' : ' + fmtInt(c.parsed.y); } } } },
+        scales: { y: { ticks: { color: d.color, font: d.font, callback: function(v){ return Math.abs(v) >= 1000 ? (v / 1000).toLocaleString(locale()) + 'k' : v; } },
+                       grid: { color: function(c){ return c.tick && c.tick.value === 0 ? 'rgba(255,255,255,.28)' : d.grid; } } },
+                  x: xAxis } }
+    }));
+
+    var cvI = document.getElementById('cot-idx');
+    if(cvI) charts.push(new Chart(cvI, {
+      type: 'line',
+      data: { labels: labels, datasets: ser.map(function(x){ return ds(x, cotIndex(s, x.key)); }) },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { title: tipTitle, label: function(c){ return c.dataset.label + ' : ' + Math.round(c.parsed.y); } } } },
+        scales: { y: { min: 0, max: 100, ticks: { color: d.color, font: d.font, stepSize: 10, autoSkip: false, callback: function(v){ return (v === 0 || v === 10 || v === 50 || v === 90 || v === 100) ? v : ''; } }, grid: { color: d.grid } },
+                  x: xAxis } },
+      plugins: [bandsPlugin]
+    }));
+  }
+
+  function toggleSeries(key){
+    hidden[key] = !hidden[key];
+    document.querySelectorAll('.cot-leg[data-series="' + key + '"]').forEach(function(b){ b.classList.toggle('off', hidden[key]); b.setAttribute('aria-pressed', hidden[key] ? 'false' : 'true'); });
+    charts.forEach(function(c){
+      c.data.datasets.forEach(function(ds, i){ if(ds._key === key) c.setDatasetVisibility(i, !hidden[key]); });
+      c.update('none');
+    });
+  }
+
+  // ── Données ────────────────────────────────────────────────────────────────
+  async function fetchAll(client, cols, since){
+    var out = [], from = 0, size = 1000;
+    for(;;){
+      var r = await client.from('cot_reports').select(cols).gte('report_date', since)
+        .order('report_date', { ascending: true }).order('currency', { ascending: true }).range(from, from + size - 1);
+      if(r.error) return { error: r.error };
+      out = out.concat(r.data || []);
+      if(!r.data || r.data.length < size) return { data: out };
+      from += size;
+    }
+  }
+
+  async function load(){
+    var client = getSb();
+    if(!client || !getUser() || loading){ render(); return; }
+    loading = true; loadError = null;
+    render();
+    try {
+      var since = new Date(Date.now() - (WINDOW_DAYS + 7) * 86400000).toISOString().slice(0, 10);
+      var r = await fetchAll(client, COLS_FULL, since);
+      hasTff = true;
+      if(r.error){ hasTff = false; r = await fetchAll(client, COLS_BASE, since); }   // migration 006 pas encore passée
+      if(r.error) throw r.error;
+      var by = {};
+      r.data.forEach(function(x){ (by[x.currency] = by[x.currency] || []).push(x); });
+      data = by;
+    } catch(e){
+      console.error('[COT] lecture échec', e);
+      loadError = e;
+    } finally {
+      loading = false;
+      render();
+    }
+  }
+
+  async function accessToken(){
+    var client = getSb(); if(!client) return null;
+    var r = await client.auth.getSession();
+    return (r && r.data && r.data.session) ? r.data.session.access_token : null;
+  }
+  async function authedFetch(url){
+    var token = await accessToken();
+    if(!token) throw new Error(lbl('Session expirée — reconnecte-toi.', 'Session expired — please log in again.'));
+    var res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+    var d = await res.json().catch(function(){ return {}; });
+    if(!res.ok || d.ok === false) throw new Error(d.error || (d.errors && d.errors.join(' | ')) || ('HTTP ' + res.status));
+    return d;
+  }
+
+  async function checkAdmin(){
+    var u = getUser();
+    if(!u){ isAdmin = false; adminCheckedFor = null; render(); return; }
+    if(adminCheckedFor === u.id) return;
+    adminCheckedFor = u.id;
+    try { var d = await authedFetch(API_ADMIN); isAdmin = !!d.admin; }
+    catch(e){ isAdmin = false; adminCheckedFor = null; }
+    render();
+  }
+
+  function onShow(){
+    if(data === null || loadError) load(); else render();
+    checkAdmin();
+  }
+
+  function select(cur){
+    selected = (cur && cur !== selected) ? cur : null;
+    document.querySelectorAll('.cot-table .cb-row').forEach(function(tr){ tr.classList.toggle('sel', tr.getAttribute('data-cot') === selected); });
+    renderDetail();
+    if(selected){ var box = document.getElementById('cot-detail'); if(box && box.scrollIntoView) try { box.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch(e){} }
+  }
+
+  // ── Fenêtre admin : collecte manuelle + journal ────────────────────────────
+  function ensureModal(){
+    var ov = document.getElementById('cotAdminModal');
+    if(ov) return ov;
+    ov = document.createElement('div');
+    ov.className = 'modal-overlay';
+    ov.id = 'cotAdminModal';
+    ov.innerHTML = '<div class="modal cb-modal"><div class="modal-title" id="cot-modal-title"></div><div id="cot-modal-body"></div>' +
+      '<div class="form-actions"><button type="button" class="btn-ghost" id="cot-close-btn"></button></div></div>';
+    ov.addEventListener('click', function(e){ if(e.target === ov) closeAdmin(); });
+    document.body.appendChild(ov);
+    ov.querySelector('#cot-close-btn').addEventListener('click', closeAdmin);
+    document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && ov.classList.contains('open')) closeAdmin(); });
+    return ov;
+  }
+  function logHtml(){
+    if(!lastLog) return '<div class="cb-status cb-muted">' + lbl('Pas encore de collecte enregistrée', 'No collection recorded yet') + '</div>';
+    var when = new Date(lastLog.ran_at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    var c = lastLog.status === 'ok' ? 'cb-ok' : (lastLog.status === 'partial' ? 'cb-warn' : 'cb-err');
+    var mark = lastLog.status === 'ok' ? '✓' : (lastLog.status === 'partial' ? '⚠' : '✗');
+    return '<div class="cb-status"><span class="' + c + '">' + mark + ' ' + esc(lastLog.status) + '</span> · ' + esc(when) +
+      (lastLog.rows !== null ? ' · ' + lastLog.rows + lbl(' lignes', ' rows') : '') +
+      (lastLog.error ? '<br><span class="cb-err">' + esc(lastLog.error) + '</span>' : '') + '</div>';
+  }
+  async function loadLog(){
+    var client = getSb(); if(!client) return;
+    try {
+      var r = await client.from('data_fetch_log').select('ran_at, status, rows, error').eq('job', 'cot').order('ran_at', { ascending: false }).limit(1);
+      lastLog = (!r.error && r.data && r.data[0]) || null;
+    } catch(e){ lastLog = null; }
+    var el = document.getElementById('cot-log'); if(el) el.innerHTML = logHtml();
+  }
+  function openAdmin(){
+    if(!isAdmin) return;
+    var ov = ensureModal();
+    ov.querySelector('#cot-modal-title').textContent = lbl('COT — administration', 'COT — admin');
+    ov.querySelector('#cot-close-btn').textContent = lbl('Fermer', 'Close');
+    ov.querySelector('#cot-modal-body').innerHTML =
+      '<div class="cb-auto">' +
+        '<div class="cb-form-head"><b>' + lbl('Collecte automatique', 'Automatic collection') + '</b> · ' +
+          lbl('CFTC (Legacy + TFF, 3 ans) chaque samedi à 08:00 UTC', 'CFTC (Legacy + TFF, 3 years) every Saturday at 08:00 UTC') + '</div>' +
+        '<div class="cb-auto-row"><button type="button" class="btn-ghost" id="cot-run-btn">↻ COT</button><span class="cb-form-msg" id="cot-job-msg"></span></div>' +
+        '<div class="cb-form-head">' + lbl('Dernière collecte', 'Last collection') + '</div><div id="cot-log">' + logHtml() + '</div>' +
+      '</div>';
+    ov.querySelector('#cot-run-btn').addEventListener('click', function(e){ runJob(e.currentTarget); });
+    ov.classList.add('open');
+    loadLog();
+  }
+  function closeAdmin(){ var ov = document.getElementById('cotAdminModal'); if(ov) ov.classList.remove('open'); }
+
+  async function runJob(btn){
+    var msg = document.getElementById('cot-job-msg');
+    btn.disabled = true; msg.className = 'cb-form-msg'; msg.textContent = lbl('Collecte en cours…', 'Collecting…');
+    try {
+      var d = await authedFetch('/api/cron/cot');
+      msg.className = 'cb-form-msg ' + (d.errors && d.errors.length ? 'err' : 'ok');
+      msg.textContent = '✓ Legacy ' + d.legacy + ' · TFF ' + d.tff + lbl(' lignes', ' rows') + (d.latest ? lbl(' · dernier rapport ', ' · latest report ') + fmtDate(d.latest) : '') +
+        (d.errors && d.errors.length ? ' · ' + d.errors.join(' | ') : '');
+      await load();
+    } catch(e){
+      msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);
+    } finally { btn.disabled = false; loadLog(); }
+  }
+
+  // ── Événements ─────────────────────────────────────────────────────────────
+  document.addEventListener('click', function(e){
+    var t = e.target;
+    if(t && t.id === 'cot-admin-btn'){ openAdmin(); return; }
+    var leg = t && t.closest ? t.closest('.cot-leg') : null;
+    if(leg){ toggleSeries(leg.getAttribute('data-series')); return; }
+    var tr = t && t.closest ? t.closest('.cot-table .cb-row') : null;
+    if(tr) select(tr.getAttribute('data-cot'));
+  });
+  document.addEventListener('keydown', function(e){
+    var el = e.target;
+    if((e.key === 'Enter' || e.key === ' ') && el && el.matches && el.matches('.cot-table .cb-row')){ e.preventDefault(); select(el.getAttribute('data-cot')); }
+  });
+
+  try {
+    var client = getSb();
+    if(client) client.auth.onAuthStateChange(function(event){
+      setTimeout(function(){
+        if(event === 'SIGNED_OUT'){ data = null; isAdmin = false; adminCheckedFor = null; selected = null; lastLog = null; render(); return; }
+        if(event === 'TOKEN_REFRESHED') return;
+        if(typeof currentPage !== 'undefined' && currentPage === 'mk-cot') onShow();
+      }, 0);
+    });
+  } catch(e){}
+
+  window.cotOnShow = onShow;
+  window.cotRender = render;
+  window.cotSelect = select;
+  window.cotReload = function(){ loadError = null; load(); };
 })();

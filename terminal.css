@@ -188,3 +188,45 @@ body[data-space="markets"] .topbar-right > .btn-add { display: none !important; 
 .cb-status .cb-ok { color: var(--green); }
 .cb-status .cb-err { color: var(--red); }
 .cb-status .cb-warn { color: #ff9f0a; }
+
+/* ═══ Marchés › COT ═══ */
+.cot-net { font-weight: 700; }
+.cot-net.up { color: var(--green); }
+.cot-net.down { color: var(--red); }
+.cot-idx { display: flex; align-items: center; gap: 8px; min-width: 112px; }
+.cot-idx-val { width: 26px; text-align: right; font-weight: 600; color: var(--text2); }
+.cot-idx-bar {
+  position: relative; flex: 1; height: 6px; min-width: 70px; border-radius: 4px;
+  background: linear-gradient(90deg, rgba(255,69,58,.35) 0 10%, var(--bg3) 10% 90%, rgba(48,209,88,.35) 90% 100%);
+}
+.cot-idx-bar i {
+  position: absolute; top: -3px; width: 4px; height: 12px; margin-left: -2px;
+  border-radius: 2px; background: var(--text2);
+}
+.cot-idx.hi .cot-idx-val { color: var(--green); }
+.cot-idx.hi .cot-idx-bar i { background: var(--green); box-shadow: 0 0 0 2px rgba(48,209,88,.25); }
+.cot-idx.lo .cot-idx-val { color: var(--red); }
+.cot-idx.lo .cot-idx-bar i { background: var(--red); box-shadow: 0 0 0 2px rgba(255,69,58,.25); }
+.cot-stale { color: var(--orange); }
+.cot-key { font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace; padding: 0 5px; border-radius: 4px; }
+.cot-key.lo { color: var(--red); background: rgba(255,69,58,.12); }
+.cot-key.hi { color: var(--green); background: rgba(48,209,88,.12); }
+
+.cot-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.cot-leg {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+  font-size: .74rem; color: var(--text); background: var(--bg2);
+  border: 1px solid var(--sep); border-radius: 999px; padding: 5px 11px;
+  transition: opacity .15s, color .15s;
+}
+.cot-leg i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.cot-leg.off { opacity: .45; color: var(--text3); text-decoration: line-through; }
+.cot-leg:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+.cot-net-box { height: 280px; }
+.cot-idx-card { margin-top: 12px; }
+.cot-idx-box { height: 170px; }
+
+@media (max-width: 760px) {
+  .cot-net-box { height: 230px; }
+  .cot-idx-box { height: 150px; }
+}
