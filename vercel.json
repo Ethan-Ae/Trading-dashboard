@@ -3,6 +3,7 @@
     {"path": "/api/cron/cb-polymarket", "schedule": "7 * * * *"},
     {"path": "/api/cron/cb-rates", "schedule": "20 * * * *"},
     {"path": "/api/cron/cot", "schedule": "0 8 * * 6"},
-    {"path": "/api/cron/cb-calendar", "schedule": "10 6 1 * *"}
+    {"path": "/api/cron/cb-calendar", "schedule": "10 6 1 * *"},
+    {"path": "/api/cron/macro", "schedule": "35 * * * *"}
   ]
 }

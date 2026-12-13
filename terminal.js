@@ -100,6 +100,15 @@
             '<button type="button" class="btn-ghost cb-edit-btn" id="cot-admin-btn" style="display:none" data-fr="⚙️ Admin" data-en="⚙️ Admin"></button>' +
           '</div>' +
           '<div id="cot-body"></div>';
+      } else if(p.id === 'mk-country'){
+        page.innerHTML =
+          '<div class="mk-head mk-head-row">' +
+            '<div><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div>' +
+            '<div class="mk-fresh" data-fresh-job="macro"></div><div class="mk-sub" id="mc-updated"></div></div>' +
+            '<button type="button" class="btn-ghost cb-edit-btn" id="mc-admin-btn" style="display:none" data-fr="⚙️ Admin" data-en="⚙️ Admin"></button>' +
+          '</div>' +
+          '<div class="mc-tabs" id="mc-tabs" role="tablist"></div>' +
+          '<div id="mc-body"></div>';
       } else {
         page.innerHTML =
           '<div class="mk-head"><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div></div>' +
@@ -121,6 +130,7 @@
     });
     if(window.cbRender) window.cbRender();
     if(window.cotRender) window.cotRender();
+    if(window.mcRender) window.mcRender();
     if(window.freshRender) window.freshRender();
     if(window.adminAlertsRender) window.adminAlertsRender();
   }
@@ -150,6 +160,7 @@
     lastPage[space] = page;
     if(page === 'mk-cb' && window.cbOnShow) window.cbOnShow();
     if(page === 'mk-cot' && window.cotOnShow) window.cotOnShow();
+    if(page === 'mk-country' && window.mcOnShow) window.mcOnShow();
     if(window.freshRefresh) window.freshRefresh();
     if(space !== currentSpace){
       currentSpace = space;
@@ -1203,6 +1214,368 @@
 })();
 
 // ═════════════════════════════════════════════════════════════════════════════
+//  MARCHÉS › MACRO PAR PAYS
+//  Lecture : macro_series + macro_observations + data_fetch_log (RLS : connectés).
+//  Écriture : uniquement /api/cron/macro (serveur : cron Vercel ou compte admin).
+//  Un onglet par devise ; par indicateur : dernière valeur, précédente, flèche,
+//  mini-graphique 6 ans, période, date de publication, lien « Source ».
+// ═════════════════════════════════════════════════════════════════════════════
+(function(){
+  'use strict';
+
+  var API_ADMIN = '/api/admin/central-banks';    // GET → { admin } (vérifié côté serveur)
+  var YEARS = 6;
+  var CURS = [
+    { cur: 'USD', flag: '🇺🇸', fr: 'États-Unis',          en: 'United States' },
+    { cur: 'EUR', flag: '🇪🇺', fr: 'Zone euro',           en: 'Euro area' },
+    { cur: 'GBP', flag: '🇬🇧', fr: 'Royaume-Uni',         en: 'United Kingdom' },
+    { cur: 'JPY', flag: '🇯🇵', fr: 'Japon',               en: 'Japan' },
+    { cur: 'CHF', flag: '🇨🇭', fr: 'Suisse',              en: 'Switzerland' },
+    { cur: 'CAD', flag: '🇨🇦', fr: 'Canada',              en: 'Canada' },
+    { cur: 'AUD', flag: '🇦🇺', fr: 'Australie',           en: 'Australia' },
+    { cur: 'NZD', flag: '🇳🇿', fr: 'Nouvelle-Zélande',    en: 'New Zealand' }
+  ];
+  var CATS = [
+    { id: 'inflation',  fr: 'Inflation',  en: 'Inflation' },
+    { id: 'emploi',     fr: 'Emploi',     en: 'Employment' },
+    { id: 'croissance', fr: 'Croissance', en: 'Growth' },
+    { id: 'sentiment',  fr: 'Sentiment',  en: 'Sentiment' }
+  ];
+  // Économies pas encore branchées (même texte que api/_lib/macro-catalog.js)
+  var PENDING = {
+    JPY: { fr: 'Sources japonaises (e-Stat, Cabinet Office, METI, BoJ) : branchement en cours.', en: 'Japanese sources (e-Stat, Cabinet Office, METI, BoJ): connection in progress.' },
+    CHF: { fr: 'Sources suisses (OFS, SECO) : branchement en cours.', en: 'Swiss sources (FSO, SECO): connection in progress.' },
+    NZD: { fr: 'Sources néo-zélandaises (Stats NZ) : branchement en cours.', en: 'New Zealand sources (Stats NZ): connection in progress.' }
+  };
+  // Trous assumés (aucune source officielle gratuite réutilisable)
+  var MISSING = {
+    USD: { sentiment: { fr: 'Confiance : Michigan, Conference Board et ISM sont sous licence payante', en: 'Confidence: Michigan, Conference Board and ISM are paid licences' } },
+    GBP: { sentiment: { fr: 'Confiance : GfK et CBI sont sous licence payante', en: 'Confidence: GfK and CBI are paid licences' } },
+    CAD: { sentiment: { fr: 'Confiance : pas de source officielle mensuelle gratuite', en: 'Confidence: no free official monthly source' } },
+    AUD: { sentiment: { fr: 'Confiance : Westpac et NAB sont sous licence payante', en: 'Confidence: Westpac and NAB are paid licences' },
+           croissance: { fr: 'Production industrielle : pas de série mensuelle à l’ABS', en: 'Industrial production: no monthly ABS series' } }
+  };
+
+  var cur = 'USD', cache = {}, loading = {}, errors = {};
+  var isAdmin = false, adminCheckedFor = null, lastLog = null;
+
+  // ── Utilitaires ────────────────────────────────────────────────────────────
+  function lbl(fr, en){ return (typeof L === 'function') ? L(fr, en) : fr; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function getSb(){ try { return (typeof sb !== 'undefined') ? sb : null; } catch(e){ return null; } }
+  function getUser(){ try { return (typeof currentUser !== 'undefined') ? currentUser : null; } catch(e){ return null; } }
+  function locale(){ return lbl('fr-FR', 'en-US'); }
+  function isNum(v){ return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)); }
+  function safeUrl(u){ return /^https:\/\//i.test(u || '') ? u : null; }
+
+  function fmtVal(v, unit, signed){
+    if(!isNum(v)) return '—';
+    var n = Number(v);
+    if(unit === 'k'){
+      var r = Math.round(n);
+      return (r > 0 ? '+' : (r < 0 ? '−' : '')) + Math.abs(r).toLocaleString(locale()) + ' k';
+    }
+    var s = Math.abs(n).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    var sign = n < 0 ? '−' : (signed && n > 0 ? '+' : '');
+    return sign + s + (unit === '%' ? ' %' : '');
+  }
+  function fmtPeriod(d, freq){
+    var m = /^(\d{4})-(\d{2})/.exec(d || ''); if(!m) return '—';
+    if(freq === 'Q') return lbl('T', 'Q') + (Math.floor((+m[2] - 1) / 3) + 1) + ' ' + m[1];
+    return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(locale(), { timeZone: 'UTC', month: 'short', year: 'numeric' });
+  }
+  function fmtDay(iso){
+    if(!iso) return null;
+    var t = Date.parse(iso); if(!Number.isFinite(t)) return null;
+    return new Date(t).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  // ── Lecture des données d'une devise ───────────────────────────────────────
+  async function load(c, force){
+    var client = getSb();
+    if(!client || !getUser() || loading[c]) return;
+    if(cache[c] && !force) return;
+    loading[c] = true; errors[c] = null; render();
+    try {
+      var sr = await client.from('macro_series')
+        .select('id, series_key, category, name, name_en, frequency, unit, good, transform, source_url, citation, sort_order, active')
+        .eq('currency', c).not('series_key', 'is', null).order('sort_order', { ascending: true });
+      if(sr.error) throw sr.error;
+      var series = (sr.data || []).filter(function(s){ return s.active !== false; });
+      var ids = series.map(function(s){ return s.id; });
+      var obs = {};
+      ids.forEach(function(id){ obs[id] = []; });
+      if(ids.length){
+        var since = (new Date().getUTCFullYear() - YEARS) + '-01-01';
+        for(var from = 0; ; from += 1000){
+          var r = await client.from('macro_observations').select('series_id, period_date, value, released_at, first_seen_at')
+            .in('series_id', ids).gte('period_date', since)
+            .order('series_id', { ascending: true }).order('period_date', { ascending: true }).range(from, from + 999);
+          if(r.error) throw r.error;
+          (r.data || []).forEach(function(o){ if(obs[o.series_id] && isNum(o.value)) obs[o.series_id].push(o); });
+          if(!r.data || r.data.length < 1000) break;
+        }
+      }
+      cache[c] = { series: series, obs: obs };
+    } catch(e){
+      console.error('[Macro] lecture échec', e);
+      errors[c] = e;
+    } finally {
+      loading[c] = false;
+      render();
+    }
+  }
+
+  // ── Mini-graphique (SVG) ───────────────────────────────────────────────────
+  function spark(pts, cls){
+    if(pts.length < 2) return '<span class="cb-muted">—</span>';
+    var W = 132, H = 30, P = 2;
+    var vals = pts.map(function(p){ return Number(p.value); });
+    var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+    if(mx === mn){ mx += 1; mn -= 1; }
+    var x = function(i){ return P + i * (W - 2 * P) / (pts.length - 1); };
+    var y = function(v){ return P + (mx - v) * (H - 2 * P) / (mx - mn); };
+    var d = vals.map(function(v, i){ return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); }).join('');
+    var zero = (mn < 0 && mx > 0) ? '<line x1="0" x2="' + W + '" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '" class="mc-zero"/>' : '';
+    var lx = x(vals.length - 1), ly = y(vals[vals.length - 1]);
+    return '<svg class="mc-spark ' + cls + '" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" aria-hidden="true">' + zero +
+      '<path d="' + d + '"/><circle cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="2.2"/></svg>';
+  }
+
+  // ── Rendu ──────────────────────────────────────────────────────────────────
+  function renderTabs(){
+    var tabs = document.getElementById('mc-tabs');
+    if(!tabs) return;
+    tabs.innerHTML = CURS.map(function(c){
+      var on = c.cur === cur;
+      return '<button type="button" class="mc-tab' + (on ? ' active' : '') + (PENDING[c.cur] ? ' pending' : '') + '" role="tab" aria-selected="' + on + '" data-mc-cur="' + c.cur + '">' +
+        '<span class="cb-flag">' + c.flag + '</span>' + c.cur + '</button>';
+    }).join('');
+  }
+
+  function rowHtml(s, pts, c){
+    var last = pts[pts.length - 1], prev = pts[pts.length - 2];
+    var unit = s.unit || '%';
+    // Variations (a/a, t/t, écarts) signées ; niveaux (taux de chômage, indices) non signés
+    var signed = unit === 'k' || (s.transform && s.transform !== 'level') || /\b(a\/a|t\/t)\b/.test(s.name || '');
+    // Sens comparé sur les valeurs telles qu'affichées (1 décimale, entier pour « k »)
+    var rnd = function(v){ return unit === 'k' ? Math.round(Number(v)) : Math.round(Number(v) * 10) / 10; };
+    var dir = (last && prev) ? (rnd(last.value) > rnd(prev.value) ? 1 : (rnd(last.value) < rnd(prev.value) ? -1 : 0)) : 0;
+    var good = Number(s.good) || 0;
+    var tone = !dir ? 'flat' : (good === 0 ? 'neutral' : (dir * good > 0 ? 'pos' : 'neg'));
+    var arrow = dir > 0 ? '▲' : (dir < 0 ? '▼' : '＝');
+    var pub = last ? (fmtDay(last.released_at) || fmtDay(last.first_seen_at)) : null;
+    var pubTip = last && !last.released_at && last.first_seen_at ? lbl('Date à laquelle la valeur a été collectée (la source ne publie pas d’heure)', 'Date the value was collected (the source gives no release time)') : '';
+    var vals = pts.map(function(p){ return Number(p.value); });
+    var tip = pts.length ? lbl('6 ans · min ', '6 years · min ') + fmtVal(Math.min.apply(null, vals), unit, signed) + ' · max ' + fmtVal(Math.max.apply(null, vals), unit, signed) : '';
+    var url = safeUrl(s.source_url);
+    return '<tr>' +
+      '<td class="mc-name">' + esc(lbl(s.name, s.name_en || s.name)) + '</td>' +
+      '<td class="num mono mc-last">' + (last ? fmtVal(last.value, unit, signed) : '<span class="cb-muted mc-wait">' + lbl('En attente', 'Pending') + '</span>') + '</td>' +
+      '<td class="num mono cb-muted">' + (prev ? fmtVal(prev.value, unit, signed) : '—') + '</td>' +
+      '<td class="mc-trend ' + tone + '" title="' + esc(prev ? lbl('Précédente : ', 'Previous: ') + fmtVal(prev.value, unit, signed) : '') + '">' + (last && prev ? arrow : '') + '</td>' +
+      '<td title="' + esc(tip) + '">' + spark(pts, tone) + '</td>' +
+      '<td class="mono">' + (last ? fmtPeriod(last.period_date, s.frequency) : '—') + '</td>' +
+      '<td class="mono"' + (pubTip ? ' title="' + esc(pubTip) + '"' : '') + '>' + (pub ? esc(pub) + (pubTip ? '<span class="cb-muted">*</span>' : '') : '<span class="cb-muted">—</span>') + '</td>' +
+      '<td>' + (url ? '<a class="cb-src" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + lbl('Source', 'Source') + '</a>' : '') + '</td>' +
+    '</tr>';
+  }
+
+  function render(){
+    renderTabs();
+    var body = document.getElementById('mc-body');
+    if(!body) return;
+    var adminBtn = document.getElementById('mc-admin-btn');
+    if(adminBtn) adminBtn.style.display = isAdmin ? '' : 'none';
+    var upd = document.getElementById('mc-updated');
+    var meta = CURS.filter(function(c){ return c.cur === cur; })[0] || CURS[0];
+    if(upd) upd.textContent = lbl(meta.fr, meta.en);
+
+    if(!getUser()){ body.innerHTML = '<div class="cb-state">' + lbl('Connecte-toi pour voir les données.', 'Log in to see the data.') + '</div>'; return; }
+    if(PENDING[cur]){
+      body.innerHTML = '<div class="cb-state">' + esc(lbl(PENDING[cur].fr, PENDING[cur].en)) + '</div>';
+      return;
+    }
+    if(errors[cur]){
+      body.innerHTML = '<div class="cb-state">' + lbl('Impossible de charger les données macro.', 'Could not load macro data.') +
+        ' <button type="button" class="btn-ghost" onclick="mcReload()">' + lbl('↻ Réessayer', '↻ Retry') + '</button></div>';
+      return;
+    }
+    var d = cache[cur];
+    if(!d){ body.innerHTML = '<div class="cb-state">' + lbl('Chargement…', 'Loading…') + '</div>'; return; }
+    if(!d.series.length){
+      body.innerHTML = '<div class="cb-state">' + lbl('Aucune donnée pour le moment : la collecte a lieu toutes les heures.', 'No data yet: collection runs every hour.') + '</div>';
+      return;
+    }
+
+    var cites = {};
+    var h = '<div class="cb-table-wrap"><table class="cb-table mc-table"><thead><tr>' +
+      '<th>' + lbl('Indicateur', 'Indicator') + '</th>' +
+      '<th class="num">' + lbl('Dernière', 'Latest') + '</th>' +
+      '<th class="num">' + lbl('Précédente', 'Previous') + '</th>' +
+      '<th></th>' +
+      '<th>' + lbl('6 ans', '6 years') + '</th>' +
+      '<th>' + lbl('Période', 'Period') + '</th>' +
+      '<th>' + lbl('Publié le', 'Released') + '</th>' +
+      '<th></th>' +
+      '</tr></thead><tbody>';
+    CATS.forEach(function(cat){
+      var rows = d.series.filter(function(s){ return s.category === cat.id; });
+      var miss = (MISSING[cur] || {})[cat.id];
+      if(!rows.length && !miss) return;
+      h += '<tr class="mc-cat-row"><td colspan="8">' + esc(lbl(cat.fr, cat.en)) + '</td></tr>';
+      rows.forEach(function(s){
+        if(s.citation) cites[s.citation] = true;
+        h += rowHtml(s, d.obs[s.id] || [], cur);
+      });
+      if(miss) h += '<tr class="mc-miss"><td colspan="8">' + esc(lbl(miss.fr, miss.en)) + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    var src = Object.keys(cites);
+    h += '<div class="cb-source">' + lbl('Sources officielles : ', 'Official sources: ') + esc(src.join(' · ')) + '. ' +
+      lbl('Données reproduites avec citation de la source. ', 'Data reproduced with source attribution. ') +
+      lbl('Flèche : vert = évolution favorable à l’économie, rouge = défavorable, gris = neutre (inflation). ', 'Arrow: green = favourable to the economy, red = unfavourable, grey = neutral (inflation). ') +
+      lbl('* date de collecte (heure de publication non fournie par la source).', '* collection date (release time not provided by the source).') + '</div>';
+    body.innerHTML = h;
+  }
+
+  // ── Admin ──────────────────────────────────────────────────────────────────
+  async function accessToken(){
+    var client = getSb(); if(!client) return null;
+    var r = await client.auth.getSession();
+    return (r && r.data && r.data.session) ? r.data.session.access_token : null;
+  }
+  async function authedFetch(url){
+    var token = await accessToken();
+    if(!token) throw new Error(lbl('Session expirée — reconnecte-toi.', 'Session expired — please log in again.'));
+    var res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+    var d = await res.json().catch(function(){ return {}; });
+    if(!res.ok || d.ok === false) throw new Error(d.error || (d.errors && d.errors.join(' | ')) || ('HTTP ' + res.status));
+    return d;
+  }
+  async function checkAdmin(){
+    var u = getUser();
+    if(!u){ isAdmin = false; adminCheckedFor = null; render(); return; }
+    if(adminCheckedFor === u.id) return;
+    adminCheckedFor = u.id;
+    try { var d = await authedFetch(API_ADMIN); isAdmin = !!d.admin; }
+    catch(e){ isAdmin = false; adminCheckedFor = null; }
+    render();
+  }
+
+  function ensureModal(){
+    var ov = document.getElementById('mcAdminModal');
+    if(ov) return ov;
+    ov = document.createElement('div');
+    ov.className = 'modal-overlay';
+    ov.id = 'mcAdminModal';
+    ov.innerHTML = '<div class="modal cb-modal"><div class="modal-title" id="mc-modal-title"></div><div id="mc-modal-body"></div>' +
+      '<div class="form-actions"><button type="button" class="btn-ghost" id="mc-close-btn"></button></div></div>';
+    ov.addEventListener('click', function(e){ if(e.target === ov) closeAdmin(); });
+    document.body.appendChild(ov);
+    ov.querySelector('#mc-close-btn').addEventListener('click', closeAdmin);
+    document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && ov.classList.contains('open')) closeAdmin(); });
+    return ov;
+  }
+  function logHtml(){
+    if(!lastLog) return '<div class="cb-status cb-muted">' + lbl('Pas encore de collecte enregistrée', 'No collection recorded yet') + '</div>';
+    var when = new Date(lastLog.ran_at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    var c = lastLog.status === 'ok' ? 'cb-ok' : (lastLog.status === 'partial' ? 'cb-warn' : 'cb-err');
+    var mark = lastLog.status === 'ok' ? '✓' : (lastLog.status === 'partial' ? '⚠' : '✗');
+    return '<div class="cb-status"><span class="' + c + '">' + mark + ' ' + esc(lastLog.status) + '</span> · ' + esc(when) +
+      (lastLog.rows !== null ? ' · ' + lastLog.rows + lbl(' valeurs écrites', ' values written') : '') +
+      (lastLog.error ? '<br><span class="cb-err">' + esc(lastLog.error) + '</span>' : '') + '</div>';
+  }
+  async function loadLog(){
+    var client = getSb(); if(!client) return;
+    try {
+      var r = await client.from('data_fetch_log').select('ran_at, status, rows, error').eq('job', 'macro').order('ran_at', { ascending: false }).limit(1);
+      lastLog = (!r.error && r.data && r.data[0]) || null;
+    } catch(e){ lastLog = null; }
+    var el = document.getElementById('mc-log'); if(el) el.innerHTML = logHtml();
+  }
+  function openAdmin(){
+    if(!isAdmin) return;
+    var ov = ensureModal();
+    ov.querySelector('#mc-modal-title').textContent = lbl('Macro par pays — administration', 'Macro by country — admin');
+    ov.querySelector('#mc-close-btn').textContent = lbl('Fermer', 'Close');
+    ov.querySelector('#mc-modal-body').innerHTML =
+      '<div class="cb-auto">' +
+        '<div class="cb-form-head"><b>' + lbl('Collecte automatique', 'Automatic collection') + '</b> · ' +
+          lbl('toutes les heures à :35 (BLS sans clé : autour de 13:30 UTC et la nuit)', 'every hour at :35 (BLS without key: around 13:30 UTC and at night)') + '</div>' +
+        '<div class="cb-auto-row"><button type="button" class="btn-ghost" id="mc-run-btn">↻ Macro</button><span class="cb-form-msg" id="mc-job-msg"></span></div>' +
+        '<div class="cb-form-head">' + lbl('Dernière collecte', 'Last collection') + '</div><div id="mc-log">' + logHtml() + '</div>' +
+      '</div>';
+    ov.querySelector('#mc-run-btn').addEventListener('click', function(e){ runJob(e.currentTarget); });
+    ov.classList.add('open');
+    loadLog();
+  }
+  function closeAdmin(){ var ov = document.getElementById('mcAdminModal'); if(ov) ov.classList.remove('open'); }
+
+  async function runJob(btn){
+    var msg = document.getElementById('mc-job-msg');
+    btn.disabled = true; msg.className = 'cb-form-msg'; msg.textContent = lbl('Collecte en cours… (jusqu’à 1 min)', 'Collecting… (up to 1 min)');
+    try {
+      var d = await authedFetch('/api/cron/macro?force=1');
+      msg.className = 'cb-form-msg ' + (d.errors && d.errors.length ? 'err' : 'ok');
+      msg.textContent = '✓ ' + d.series + lbl(' séries lues · ', ' series read · ') + d.written + lbl(' valeurs écrites', ' values written') +
+        (d.skipped && d.skipped.length ? ' · ' + lbl('ignorées : ', 'skipped: ') + d.skipped.join(', ') : '') +
+        (d.errors && d.errors.length ? ' · ' + d.errors.join(' | ') : '');
+      cache = {};
+      await load(cur, true);
+    } catch(e){
+      msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);
+    } finally {
+      btn.disabled = false; loadLog();
+      if(window.freshInvalidate) window.freshInvalidate('macro');
+      if(window.adminAlertsLoad) window.adminAlertsLoad();
+    }
+  }
+
+  // ── Navigation ─────────────────────────────────────────────────────────────
+  function select(c){
+    if(!c || c === cur) return;
+    cur = c;
+    render();
+    if(!PENDING[c]) load(c);
+  }
+  function onShow(){
+    if(!PENDING[cur] && (!cache[cur] || errors[cur])) load(cur, !!errors[cur]); else render();
+    checkAdmin();
+  }
+
+  document.addEventListener('click', function(e){
+    var t = e.target;
+    if(t && t.id === 'mc-admin-btn'){ openAdmin(); return; }
+    var tab = t && t.closest ? t.closest('.mc-tab') : null;
+    if(tab) select(tab.getAttribute('data-mc-cur'));
+  });
+  document.addEventListener('keydown', function(e){
+    var el = e.target;
+    if(!el || !el.matches || !el.matches('.mc-tab') || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+    var i = CURS.map(function(c){ return c.cur; }).indexOf(cur);
+    var n = CURS[(i + (e.key === 'ArrowRight' ? 1 : CURS.length - 1)) % CURS.length].cur;
+    select(n);
+    var b = document.querySelector('.mc-tab[data-mc-cur="' + n + '"]'); if(b) b.focus();
+  });
+
+  try {
+    var client = getSb();
+    if(client) client.auth.onAuthStateChange(function(event){
+      setTimeout(function(){
+        if(event === 'SIGNED_OUT'){ cache = {}; errors = {}; isAdmin = false; adminCheckedFor = null; lastLog = null; render(); return; }
+        if(event === 'TOKEN_REFRESHED') return;
+        if(typeof currentPage !== 'undefined' && currentPage === 'mk-country') onShow();
+      }, 0);
+    });
+  } catch(e){}
+
+  window.mcOnShow = onShow;
+  window.mcRender = render;
+  window.mcReload = function(){ errors[cur] = null; load(cur, true); };
+})();
+
+// ═════════════════════════════════════════════════════════════════════════════
 //  FRAÎCHEUR DES DONNÉES (pages Marchés, visible par les clients)
 //  « ● Mis à jour il y a X » basé sur la dernière collecte RÉUSSIE (data_fetch_log,
 //  lisible par les utilisateurs connectés). Vert : à jour ; orange : en retard ;
@@ -1213,7 +1586,8 @@
   var H = 3600000, D = 24 * H;
   var JOBS = {
     'cb-rates': { okMs: 2 * H, redMs: D },        // collecte horaire
-    'cot':      { okMs: 8 * D, redMs: 7 * D }     // collecte hebdomadaire (samedi)
+    'cot':      { okMs: 8 * D, redMs: 7 * D },    // collecte hebdomadaire (samedi)
+    'macro':    { okMs: 2 * H, redMs: D }         // collecte horaire (macro par pays)
   };
   var OK = ['ok', 'partial', 'alert'];
   var cache = {}, pending = {};

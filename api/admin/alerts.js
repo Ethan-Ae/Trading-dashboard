@@ -9,7 +9,8 @@
 //   - calendrier illisible pour une banque, date absente de la source ;
 //   - date de réunion officiellement déplacée (60 derniers jours) ;
 //   - collecte en échec (dernier passage en erreur et aucune réussite
-//     depuis 24 h — 7 jours pour le COT, 35 jours pour le calendrier).
+//     depuis 24 h — 7 jours pour le COT, 35 jours pour le calendrier ;
+//     24 h pour la macro par pays).
 //  Une alerte disparaît d'elle-même quand la cause est résolue.
 // ════════════════════════════════════════════════════════════════
 import { supabaseAdmin, getUserFromReq, getSetting } from '../_lib/server.js';
@@ -21,6 +22,7 @@ const JOBS = {
   'cb-polymarket': { h: 24,      fr: 'Probabilités Polymarket', en: 'Polymarket odds' },
   'cot':           { h: 24 * 7,  fr: 'COT (CFTC)',            en: 'COT (CFTC)' },
   'cb-calendar':   { h: 24 * 35, fr: 'Calendrier des réunions', en: 'Meeting calendar' },
+  'macro':         { h: 24,      fr: 'Macro par pays',        en: 'Macro by country' },
 };
 const OK = ['ok', 'partial', 'alert'];
 

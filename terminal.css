@@ -261,3 +261,34 @@ body[data-space="markets"] .topbar-right > .btn-add { display: none !important; 
 .admin-alert-x:hover { color: var(--text); }
 .cb-alerts-head { margin-top: 14px; }
 .cb-alerts-list { display: flex; flex-direction: column; gap: 6px; }
+
+/* ─── Marchés › Macro par pays ─────────────────────────────────────────── */
+.mc-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+.mc-tab {
+  display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  background: var(--bg2); border: 1px solid var(--sep); color: var(--text2);
+  font: 600 .8rem 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+}
+.mc-tab .cb-flag { margin-right: 6px; font-size: .95rem; }
+.mc-tab:hover { color: var(--text); }
+.mc-tab.active { background: rgba(255,159,10,.14); border-color: rgba(255,159,10,.35); color: var(--orange); }
+.mc-tab.pending { opacity: .55; }
+.mc-tab:focus-visible { outline: 1px solid var(--orange); outline-offset: 1px; }
+.mc-cat-row td { font-size: .66rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--orange); padding: 14px 14px 6px; background: rgba(255,255,255,.015); }
+.mc-table tbody tr.mc-cat-row:hover td { background: rgba(255,255,255,.015); }
+.mc-wait { font-weight: 500; font-size: .74rem; font-family: inherit; }
+.mc-table td { padding-top: 9px; padding-bottom: 9px; }
+.mc-name { color: var(--text); font-weight: 500; }
+.mc-last { font-weight: 700; font-size: .9rem; }
+.mc-trend { width: 22px; text-align: center; font-size: .72rem; }
+.mc-trend.pos { color: var(--green); }
+.mc-trend.neg { color: var(--red); }
+.mc-trend.neutral, .mc-trend.flat { color: var(--text3); }
+.mc-spark { display: block; overflow: visible; }
+.mc-spark path { fill: none; stroke: var(--text2); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.mc-spark circle { fill: var(--text2); }
+.mc-spark.pos path { stroke: var(--green); }  .mc-spark.pos circle { fill: var(--green); }
+.mc-spark.neg path { stroke: var(--red); }    .mc-spark.neg circle { fill: var(--red); }
+.mc-spark .mc-zero { stroke: var(--bg4); stroke-width: 1; stroke-dasharray: 2 3; }
+.mc-miss td { color: var(--text3); font-size: .76rem; font-style: italic; }
+.mc-table tbody tr.mc-miss:hover td { background: transparent; }
