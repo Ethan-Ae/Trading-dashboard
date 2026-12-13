@@ -172,6 +172,14 @@ export const SERIES = [
   { key: 'AUD.cpi_trim', currency: 'AUD', category: 'inflation', fr: 'CPI moyenne tronquée a/a (core)', en: 'Trimmed mean CPI y/y (core)',
     source: 'abs', code: 'CPI,2.0.0/3.999902.20.50.M', freq: 'M', transform: 'level', unit: '%', good: 0,
     url: 'https://www.abs.gov.au/statistics/economy/price-indexes-and-inflation', cite: 'Australian Bureau of Statistics' },
+  // Série d'appoint (non affichée, non comptée seule) : ancien indicateur mensuel
+  // de la moyenne tronquée, arrêté en sept. 2025. Sert uniquement au raccord de
+  // AUD.cpi_trim dans la Dynamique macro, tant que la nouvelle série n'a pas
+  // l'historique minimum (voir SPLICES).
+  { key: 'AUD.cpi_trim_old', currency: 'AUD', category: 'inflation', spliceInto: 'AUD.cpi_trim',
+    fr: 'CPI moyenne tronquée a/a — ancien indicateur mensuel (arrêté 09/2025)', en: 'Trimmed mean CPI y/y — former monthly indicator (ended 09/2025)',
+    source: 'abs', code: 'CPI_M,1.2.0/3.999905.10.50.M', freq: 'M', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.abs.gov.au/statistics/economy/price-indexes-and-inflation', cite: 'Australian Bureau of Statistics' },
   { key: 'AUD.unemp', currency: 'AUD', category: 'emploi', fr: 'Taux de chômage', en: 'Unemployment rate',
     source: 'abs', code: 'LF,1.0.0/M13.3.1599.20.AUS.M', freq: 'M', transform: 'level', unit: '%', good: -1,
     url: 'https://www.abs.gov.au/statistics/labour/employment-and-unemployment', cite: 'Australian Bureau of Statistics' },
@@ -257,3 +265,8 @@ export const RETIRED = ['CAD.retail'];
 export function sourceCode(s) {
   return s.transform === 'level' ? s.code : `${s.code}#${s.transform}`;
 }
+
+// Raccords : série cible → série d'appoint (ancien indicateur recalé sur le niveau
+// de la nouvelle série ; bascule automatique sur la nouvelle seule dès qu'elle a
+// l'historique minimum). Les séries d'appoint ne sont ni affichées ni comptées seules.
+export const SPLICES = Object.fromEntries(SERIES.filter((s) => s.spliceInto).map((s) => [s.spliceInto, s.key]));

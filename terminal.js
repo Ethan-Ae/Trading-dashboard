@@ -1314,7 +1314,8 @@
         .select('id, series_key, category, name, name_en, frequency, unit, good, transform, source_url, citation, sort_order, active')
         .eq('currency', c).not('series_key', 'is', null).order('sort_order', { ascending: true });
       if(sr.error) throw sr.error;
-      var series = (sr.data || []).filter(function(s){ return s.active !== false; });
+      // Séries d'appoint (« …_old ») : servent seulement au raccord de la Dynamique macro
+      var series = (sr.data || []).filter(function(s){ return s.active !== false && !/_old$/.test(s.series_key || ''); });
       var ids = series.map(function(s){ return s.id; });
       var obs = {};
       ids.forEach(function(id){ obs[id] = []; });
@@ -1768,6 +1769,19 @@
     var n = NOMINAL[k];
     return n ? '<div class="md-nominal">' + esc(lbl(n.fr, n.en)) + '</div>' : '';
   }
+  // Série raccordée (details.sp) : ancien indicateur recalé sur la nouvelle série
+  function spliceTag(k, d){
+    var sp = d && d.sp ? d.sp[k] : null;
+    if(!sp) return '';
+    return '<div class="md-nominal">' + esc(spliceText(sp)) + '</div>';
+  }
+  function spliceText(sp){
+    var shift = Number(sp[1]), first = sp[2] ? fmtDate(sp[2], { timeZone: 'UTC', month: 'short', year: 'numeric' }) : '';
+    var n = (shift > 0 ? '+' : '') + shift.toFixed(2), s = lbl(n.replace('.', ','), n);
+    return lbl(
+      'raccordée : ancien indicateur mensuel ABS avant ' + first + ', recalé de ' + s + ' pt ; passe sur la nouvelle série seule dès 24 variations',
+      'spliced: former ABS monthly indicator before ' + first + ', shifted by ' + s + ' pt; switches to the new series alone at 24 changes');
+  }
   var XREASON = {
     short: { fr: 'exclue : historique insuffisant', en: 'excluded: history too short' },
     stale: { fr: 'exclue : plus publiée récemment', en: 'excluded: not published recently' },
@@ -1929,6 +1943,11 @@
       h += '<div class="cb-source md-note">' + lbl('Couverture partielle : le score d’une catégorie est multiplié par sa part de séries utilisables (', 'Partial coverage: a category’s score is multiplied by its share of usable series (') +
         esc(partial.map(function(k){ return lbl(k.fr, k.en) + ' ' + dNow.cov[k.id][0] + '/' + dNow.cov[k.id][1]; }).join(', ')) + ').</div>';
     }
+    if(dNow && dNow.sp){
+      Object.keys(dNow.sp).forEach(function(k){
+        h += '<div class="cb-source md-note">' + esc(seriesName(k)) + ' — ' + esc(spliceText(dNow.sp[k])) + '.</div>';
+      });
+    }
     if(dNow && dNow.miss && dNow.miss.length){
       h += '<div class="cb-source md-note">' + lbl('Catégorie sans source : ', 'Category without a source: ') + esc(dNow.miss.map(function(x){ return lbl(CAT_LBL[x].fr, CAT_LBL[x].en); }).join(', ')) +
         lbl(' — poids réparti au prorata : ', ' — weight spread pro rata: ') +
@@ -1961,10 +1980,10 @@
             '<td class="num mono cb-muted">' + nfmt(info(x.k, 1)) + '</td><td class="num mono cb-muted">' + (info(x.k, 0) === null ? '—' : info(x.k, 0)) + '</td>';
           if(x.excl){
             var r = XREASON[x.excl] || { fr: 'exclue', en: 'excluded' };
-            return '<tr class="md-excl' + (i >= 5 ? ' md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + nominalTag(x.k) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
+            return '<tr class="md-excl' + (i >= 5 ? ' md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + nominalTag(x.k) + spliceTag(x.k, dNow) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
               '<td colspan="4" class="md-excl-why">' + esc(lbl(r.fr, r.en)) + '</td>' + stats + '<td class="num mono cb-muted">—</td></tr>';
           }
-          return '<tr class="' + (i >= 5 ? 'md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + nominalTag(x.k) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
+          return '<tr class="' + (i >= 5 ? 'md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + nominalTag(x.k) + spliceTag(x.k, dNow) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
             '<td class="num mono cb-muted">' + z(x.zP) + '</td><td class="num mono">' + z(x.zN) + '</td>' +
             '<td class="num mono">' + (isNum(x.c) ? fmtScore(x.c, true) : '—') + '</td>' +
             '<td class="num mono"><span class="md-delta ' + tone(x.d, .5) + '">' + fmtScore(x.d, true) + '</span></td>' + stats +

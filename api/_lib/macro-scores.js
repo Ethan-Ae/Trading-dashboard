@@ -43,6 +43,8 @@
 // Pondérations des catégories (somme = 1) — modifiable ici
 export const WEIGHTS = { inflation: 0.30, emploi: 0.30, croissance: 0.25, sentiment: 0.15 };
 export const CATEGORIES = Object.keys(WEIGHTS);
+import { SPLICES } from './macro-catalog.js';
+
 export const SCORE_CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'];
 
 const HISTORY_YEARS = 3;       // historique des scores quotidiens
@@ -200,6 +202,8 @@ export function combine(zByKey, catOfKey, info = {}) {
       x: info.x || {},                      // séries exclues : 'short' | 'stale' | 'nodata'
       conf: why.length ? 'low' : 'ok',
       why,
+      // séries raccordées ce jour-là : cible → [série d'appoint, décalage de niveau, 1re date de la nouvelle série]
+      ...(info.sp && Object.keys(info.sp).length ? { sp: info.sp } : {}),
     },
   };
 }
@@ -224,6 +228,24 @@ function canon(v) {
 }
 const rowSig = (r) => canon([r.inflation, r.emploi, r.croissance, r.sentiment, r.total, r.details]);
 const num = (v) => (v === null || v === undefined ? null : Number(v));
+
+// Raccord : points de l'ancienne série antérieurs à la nouvelle, recalés sur
+// le niveau de la nouvelle (écart moyen sur les mois communs), puis la nouvelle
+// série. Le z ne dépend que des variations : le recalage évite qu'un écart de
+// niveau entre les deux mesures compte comme une hausse au point de jonction.
+export function spliceObs(newObs, oldObs) {
+  const nv = newObs.filter((o) => o.value !== null && o.value !== undefined);
+  const ov = oldObs.filter((o) => o.value !== null && o.value !== undefined);
+  if (!nv.length || !ov.length) return null;
+  const byDate = new Map(nv.map((o) => [o.period_date, Number(o.value)]));
+  const common = ov.filter((o) => byDate.has(o.period_date));
+  if (!common.length) return null;
+  const shift = common.reduce((s, o) => s + byDate.get(o.period_date) - Number(o.value), 0) / common.length;
+  const first = nv[0].period_date;
+  const before = ov.filter((o) => o.period_date < first).map((o) => ({ ...o, value: Number(o.value) + shift }));
+  if (!before.length) return null;
+  return { obs: before.concat(nv), shift, first };
+}
 
 // ─── Recalcul complet ────────────────────────────────────────────────────
 export async function runScores({ sb, now = new Date() }) {
@@ -255,14 +277,27 @@ export async function runScores({ sb, now = new Date() }) {
     for (const r of rows) (obs[r.series_id] ||= []).push(r);
   }
 
+  // Raccords (ex. AUD.cpi_trim ← ancien indicateur) : la série d'appoint n'est
+  // pas comptée seule ; elle prolonge la cible vers le passé.
+  const byKey = Object.fromEntries(series.map((s) => [s.series_key, s]));
+  const aux = new Set(Object.values(SPLICES));
+
   // Événements (z à chaque publication) par série
   const perCur = {};
   for (const s of series) {
+    if (aux.has(s.series_key)) continue;
     const freq = freqOf(s);
     const invert = s.good === -1 || (s.good === null && s.higher_is_better === false);
     const ev = seriesEvents(obs[s.id] || [], freq, invert, { smooth: isNoisy(s, freq) });
+    const entry = { key: s.series_key, cat: s.category, freq, ev };
+    const a = byKey[SPLICES[s.series_key]];
+    const sp = a ? spliceObs(obs[s.id] || [], obs[a.id] || []) : null;
+    if (sp) {
+      entry.ev2 = seriesEvents(sp.obs, freq, invert, { smooth: isNoisy(s, freq) });
+      entry.sp = [a.series_key, r2(sp.shift), sp.first];
+    }
     // Série prévue même sans donnée : comptée dans la couverture (exclue « nodata »)
-    (perCur[s.currency] ||= []).push({ key: s.series_key, cat: s.category, freq, ev });
+    (perCur[s.currency] ||= []).push(entry);
   }
 
   // Scores quotidiens
@@ -273,15 +308,20 @@ export async function runScores({ sb, now = new Date() }) {
     const list = perCur[cur] || [];
     if (!list.length) { result.missing.push(cur); continue; }
     const catOf = Object.fromEntries(list.map((x) => [x.key, x.cat]));
-    const ptr = list.map(() => -1);
+    const ptr = list.map(() => -1), ptr2 = list.map(() => -1);
     let n = 0, last = null;
     for (let t = t0; t <= t1; t += DAY) {
       const endOfDay = t + DAY - 1;
-      const z = {}, sInfo = {}, xInfo = {}, fullInfo = {};
+      const z = {}, sInfo = {}, xInfo = {}, fullInfo = {}, spInfo = {};
       list.forEach((x, i) => {
         while (ptr[i] + 1 < x.ev.length && x.ev[ptr[i] + 1].t <= endOfDay) ptr[i]++;
-        if (ptr[i] < 0) { xInfo[x.key] = 'nodata'; return; }
-        const e = x.ev[ptr[i]];
+        let e = ptr[i] >= 0 ? x.ev[ptr[i]] : null;
+        // Raccord tant que la nouvelle série seule n'a pas l'historique minimum
+        if (x.ev2) {
+          while (ptr2[i] + 1 < x.ev2.length && x.ev2[ptr2[i] + 1].t <= endOfDay) ptr2[i]++;
+          if (ptr2[i] >= 0 && !(e && e.nvar >= MIN_VARS[x.freq])) { e = x.ev2[ptr2[i]]; spInfo[x.key] = x.sp; }
+        }
+        if (!e) { xInfo[x.key] = 'nodata'; return; }
         // Série sans nouvelle valeur depuis trop longtemps : ignorée
         if (addMonths(e.period, STALE_MONTHS[x.freq] + (x.freq === 'Q' ? 3 : 1)) < iso(t)) { xInfo[x.key] = 'stale'; return; }
         sInfo[x.key] = [e.nvar, r3(e.sd ?? null), r3(e.last ?? null), r3(e.mean3 ?? null)];
@@ -289,7 +329,7 @@ export async function runScores({ sb, now = new Date() }) {
         if (e.z === null) { xInfo[x.key] = e.reason || 'short'; return; }
         z[x.key] = e.z;
       });
-      const c = combine(z, catOf, { s: sInfo, x: xInfo, full: fullInfo });
+      const c = combine(z, catOf, { s: sInfo, x: xInfo, full: fullInfo, sp: spInfo });
       if (!c) continue;
       rows.push({ currency: cur, score_date: iso(t), inflation: c.cats.inflation, emploi: c.cats.emploi,
         croissance: c.cats.croissance, sentiment: c.cats.sentiment, total: c.total, details: c.details, computed_at: computedAt });
