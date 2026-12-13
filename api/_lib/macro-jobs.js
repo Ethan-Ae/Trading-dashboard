@@ -8,7 +8,7 @@
 //  Si une source ne répond pas : rien n'est écrit pour elle, la page garde
 //  les dernières données ; l'erreur remonte dans data_fetch_log.
 // ════════════════════════════════════════════════════════════════
-import { SERIES, sourceCode } from './macro-catalog.js';
+import { SERIES, RETIRED, sourceCode } from './macro-catalog.js';
 import { READERS, startYear } from './macro-sources.js';
 
 const KEEP_YEARS = 6;           // historique conservé à l'affichage (+ l'année en cours)
@@ -61,6 +61,11 @@ async function syncSeries(sb) {
   // de code source met la ligne à jour au lieu d'en créer une seconde.
   const { error } = await sb.from('macro_series').upsert(rows, { onConflict: 'series_key' });
   if (error) throw new Error('macro_series : ' + error.message);
+  // Séries retirées : seulement le drapeau « active » (observations conservées)
+  if (RETIRED.length) {
+    const { error: eR } = await sb.from('macro_series').update({ active: false }).in('series_key', RETIRED).neq('active', false);
+    if (eR) throw new Error('macro_series (séries retirées) : ' + eR.message);
+  }
   const { data, error: e2 } = await sb.from('macro_series').select('id, series_key, source_version').not('series_key', 'is', null);
   if (e2) throw new Error('macro_series (lecture) : ' + e2.message);
   return Object.fromEntries((data || []).map((r) => [r.series_key, r]));

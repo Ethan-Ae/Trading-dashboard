@@ -56,7 +56,8 @@ export const SERIES = [
   { key: 'USD.gdp_yoy', currency: 'USD', category: 'croissance', fr: 'PIB a/a', en: 'GDP y/y',
     source: 'bea', code: 'A191RX', freq: 'Q', transform: 'yoy', unit: '%', good: 1,
     url: 'https://www.bea.gov/data/gdp/gross-domestic-product', cite: 'U.S. Bureau of Economic Analysis' },
-  { key: 'USD.retail', currency: 'USD', category: 'croissance', fr: 'Ventes au détail a/a', en: 'Retail sales y/y',
+  // Nominal : le Census ne publie pas de ventes au détail en volume
+  { key: 'USD.retail', currency: 'USD', category: 'croissance', fr: 'Ventes au détail a/a (nominal)', en: 'Retail sales y/y (nominal)',
     source: 'census', code: '44X72', freq: 'M', transform: 'yoy', unit: '%', good: 1, needsKey: 'CENSUS_API_KEY',
     url: 'https://www.census.gov/retail/index.html', cite: 'U.S. Census Bureau' },
   { key: 'USD.ip', currency: 'USD', category: 'croissance', fr: 'Production industrielle a/a', en: 'Industrial production y/y',
@@ -151,14 +152,18 @@ export const SERIES = [
   { key: 'CAD.gdp_yoy', currency: 'CAD', category: 'croissance', fr: 'PIB a/a', en: 'GDP y/y',
     source: 'statcan', code: '62305752', freq: 'Q', transform: 'yoy', unit: '%', good: 1,
     url: 'https://www150.statcan.gc.ca/t1/tbl1/fr/tv.action?pid=3610010401', cite: 'Statistique Canada' },
-  { key: 'CAD.retail', currency: 'CAD', category: 'croissance', fr: 'Ventes au détail a/a', en: 'Retail sales y/y',
-    source: 'statcan', code: '1446859483', freq: 'M', transform: 'yoy', unit: '%', good: 1,
-    url: 'https://www150.statcan.gc.ca/t1/tbl1/fr/tv.action?pid=2010005601', cite: 'Statistique Canada' },
+  // Volume (prix constants) : table 20-10-0067, indice de volume chaîné Fisher, désaisonnalisé.
+  // Remplace « CAD.retail » (valeur nominale, vecteur 1446859483), désormais inactive (RETIRED).
+  { key: 'CAD.retail_vol', currency: 'CAD', category: 'croissance', fr: 'Ventes au détail a/a (volume)', en: 'Retail sales y/y (volume)',
+    source: 'statcan', code: '1446870181', freq: 'M', transform: 'yoy', unit: '%', good: 1,
+    url: 'https://www150.statcan.gc.ca/t1/tbl1/fr/tv.action?pid=2010006701', cite: 'Statistique Canada' },
   { key: 'CAD.ip', currency: 'CAD', category: 'croissance', fr: 'Production industrielle a/a', en: 'Industrial production y/y',
     source: 'statcan', code: '65201219', freq: 'M', transform: 'yoy', unit: '%', good: 1,
     url: 'https://www150.statcan.gc.ca/t1/tbl1/fr/tv.action?pid=3610043401', cite: 'Statistique Canada' },
 
   // ─── AUD (ABS, API SDMX) ──────────────────────────────────────────────
+  //  Ventes au détail en valeur nominale : l'ABS ne publie plus de volume
+  //  pour le commerce de détail (seul volume : dépenses totales des ménages, trimestriel).
   //  CPI mensuel complet (mesure principale depuis fin 2025) ; avant avril 2025,
   //  l'historique vient de l'ancien « Monthly CPI indicator » (CPI_M).
   { key: 'AUD.cpi', currency: 'AUD', category: 'inflation', fr: 'CPI a/a', en: 'CPI y/y',
@@ -242,6 +247,11 @@ export const MISSING = {
   NZD: { sentiment: { fr: 'ANZ, Westpac, NZIER : données sous licence payante', en: 'ANZ, Westpac, NZIER: paid licence' },
          croissance: { fr: 'Production industrielle : pas de série officielle mensuelle', en: 'Industrial production: no official monthly series' } },
 };
+
+// Séries retirées du catalogue : marquées active = false dans macro_series
+// (plus collectées, plus affichées, plus dans les scores). Leurs observations
+// restent en base, intactes — rien n'est supprimé ni modifié.
+export const RETIRED = ['CAD.retail'];
 
 // Code unique en base : la source + son code, + la variante calculée
 export function sourceCode(s) {

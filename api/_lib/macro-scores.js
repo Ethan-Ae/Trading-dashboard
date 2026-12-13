@@ -11,11 +11,10 @@
 //   1. variation = dernière valeur − moyenne des 3 valeurs précédentes ;
 //      séries bruitées (variations d'emplois mensuelles) : lissées d'abord
 //      en moyenne sur 3 mois ;
-//   2. z = variation / écart-type des variations des 3 dernières années,
-//      mesuré autour de ZÉRO (une série en tendance régulière n'a pas un
-//      écart-type minuscule), avec un PLANCHER de 1,5 × la précision de
-//      publication (0,1 → 0,15 : un cran d'arrondi n'est pas un signal),
-//      borné à [−3, +3] ;
+//   2. z = variation / écart-type des variations des 3 dernières années
+//      (autour de leur MOYENNE : on mesure les changements de rythme), avec
+//      un PLANCHER de 1,5 × la précision de publication (0,1 → 0,15 : un
+//      cran d'arrondi n'est pas un signal), borné à [−3, +3] ;
 //   3. signe inversé si « plus haut = moins bien » (chômage : good = −1) ;
 //   4. série EXCLUE si moins de MIN_VARS variations dans la fenêtre de 3 ans
 //      (24 mensuelles / 8 trimestrielles) ou si elle n'est plus publiée ;
@@ -25,7 +24,8 @@
 //  −100 à +100 (z = ±3 ↔ ±100). Une catégorie sans série voit son poids
 //  réparti au prorata sur les autres (details.miss).
 //  Confiance faible (details.conf) : moins de 2 catégories, une série exclue
-//  faute d'historique, ou une catégorie qui repose sur une seule série.
+//  faute d'historique, ou une catégorie qui repose sur une seule série dont
+//  l'historique sur 3 ans n'est pas complet (FULL_VARS).
 //
 //  Historique quotidien sur 3 ans, « en temps réel » : un jour J ne voit que
 //  les valeurs publiées au plus tard ce jour-là (released_at, sinon
@@ -44,6 +44,7 @@ const SD_WINDOW_MONTHS = 36;   // écart-type des variations sur 3 ans
 const PREV_N = 3;              // moyenne des 3 valeurs précédentes
 const Z_CAP = 3;               // borne du z-score
 const MIN_VARS = { M: 24, Q: 8 };   // nb minimal de variations (fenêtre de 3 ans) ; sinon série exclue
+const FULL_VARS = { M: 36, Q: 12 }; // historique complet sur 3 ans (badge « une seule série »)
 const SD_FLOOR_STEPS = 1.5;         // plancher d'écart-type = 1,5 × précision de publication
 const MAX_SHARE = 0.5;              // part maximale d'une série dans sa catégorie (si ≥ 2 séries)
 const SMOOTH_N = 3;                 // lissage des séries bruitées (moyenne sur 3 publications)
@@ -114,10 +115,11 @@ export function seriesEvents(obs, freq, invert, opts = {}) {
     const win = vars.filter((x) => x.period > from).map((x) => x.d);
     const base = { t: known, period: pts[i].period, nvar: win.length, last: pts[i].v, mean3: mean };
     if (win.length < MIN_VARS[freq]) { out.push({ ...base, z: null, reason: 'short' }); continue; }
-    // Écart-type autour de zéro (moyenne quadratique), avec plancher lié à la précision publiée
-    const rms = Math.sqrt(win.reduce((s, x) => s + x * x, 0) / win.length);
+    // Écart-type des variations autour de leur moyenne, avec plancher lié à la précision publiée
+    const mu = win.reduce((s, x) => s + x, 0) / win.length;
+    const sdRaw = Math.sqrt(win.reduce((s, x) => s + (x - mu) ** 2, 0) / (win.length - 1));
     const rawWin = raw.filter((p) => p.period > from && p.period <= pts[i].period).map((p) => p.v);
-    const sd = Math.max(rms, SD_FLOOR_STEPS * stepOf(rawWin) / (opts.smooth ? SMOOTH_N : 1));
+    const sd = Math.max(sdRaw, SD_FLOOR_STEPS * stepOf(rawWin) / (opts.smooth ? SMOOTH_N : 1));
     let z = sd > 1e-12 ? d / sd : 0;
     z = Math.max(-Z_CAP, Math.min(Z_CAP, z)) * (invert ? -1 : 1);
     out.push({ ...base, z, reason: null, sd, variation: d });
@@ -167,7 +169,8 @@ export function combine(zByKey, catOfKey, info = {}) {
   const why = [];
   if (present.length < 2) why.push('cats');
   if (Object.values(info.x || {}).includes('short')) why.push('short');
-  if (present.some((c) => byCat[c].length === 1)) why.push('single');
+  // Catégorie à une seule série : signalée seulement si son historique n'est pas complet
+  if (present.some((c) => byCat[c].length === 1 && !(info.full || {})[byCat[c][0][0]])) why.push('single');
   const scale = (z) => (100 * z) / Z_CAP;
   return {
     total: r1(scale(tot)),
@@ -258,7 +261,7 @@ export async function runScores({ sb, now = new Date() }) {
     let n = 0, last = null;
     for (let t = t0; t <= t1; t += DAY) {
       const endOfDay = t + DAY - 1;
-      const z = {}, sInfo = {}, xInfo = {};
+      const z = {}, sInfo = {}, xInfo = {}, fullInfo = {};
       list.forEach((x, i) => {
         while (ptr[i] + 1 < x.ev.length && x.ev[ptr[i] + 1].t <= endOfDay) ptr[i]++;
         if (ptr[i] < 0) return;
@@ -266,10 +269,11 @@ export async function runScores({ sb, now = new Date() }) {
         // Série sans nouvelle valeur depuis trop longtemps : ignorée
         if (addMonths(e.period, STALE_MONTHS[x.freq] + (x.freq === 'Q' ? 3 : 1)) < iso(t)) { xInfo[x.key] = 'stale'; return; }
         sInfo[x.key] = [e.nvar, r3(e.sd ?? null), r3(e.last ?? null), r3(e.mean3 ?? null)];
+        if (e.nvar >= FULL_VARS[x.freq]) fullInfo[x.key] = true;
         if (e.z === null) { xInfo[x.key] = e.reason || 'short'; return; }
         z[x.key] = e.z;
       });
-      const c = combine(z, catOf, { s: sInfo, x: xInfo });
+      const c = combine(z, catOf, { s: sInfo, x: xInfo, full: fullInfo });
       if (!c) continue;
       rows.push({ currency: cur, score_date: iso(t), inflation: c.cats.inflation, emploi: c.cats.emploi,
         croissance: c.cats.croissance, sentiment: c.cats.sentiment, total: c.total, details: c.details, computed_at: computedAt });

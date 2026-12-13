@@ -1746,7 +1746,7 @@
   var WHY = {
     cats:   { fr: 'moins de 2 catégories disponibles', en: 'fewer than 2 categories available' },
     short:  { fr: 'au moins une série exclue faute d’historique', en: 'at least one series excluded for short history' },
-    single: { fr: 'une catégorie repose sur une seule série', en: 'a category relies on a single series' }
+    single: { fr: 'une catégorie repose sur une seule série à l’historique incomplet', en: 'a category relies on a single series with incomplete history' }
   };
   function lowConf(c){
     var l = data && data.last[c], det = l ? data.details[c + '|' + l.now.score_date] : null;
@@ -1757,6 +1757,15 @@
     if(!why) return '';
     var tip = lbl('Confiance faible : ', 'Low confidence: ') + why.map(function(w){ return WHY[w] ? lbl(WHY[w].fr, WHY[w].en) : w; }).join(' ; ');
     return '<span class="md-conf" title="' + esc(tip) + '">' + lbl('confiance faible', 'low confidence') + '</span>';
+  }
+  // Séries de ventes au détail sans équivalent officiel en volume (cf. api/_lib/macro-catalog.js)
+  var NOMINAL = {
+    'USD.retail': { fr: 'nominal : le Census ne publie pas de ventes au détail en volume', en: 'nominal: the Census Bureau publishes no retail sales volume' },
+    'AUD.retail': { fr: 'nominal : l’ABS ne publie plus de volume pour le commerce de détail', en: 'nominal: the ABS no longer publishes retail volume' }
+  };
+  function nominalTag(k){
+    var n = NOMINAL[k];
+    return n ? '<div class="md-nominal">' + esc(lbl(n.fr, n.en)) + '</div>' : '';
   }
   var XREASON = {
     short: { fr: 'exclue : historique insuffisant', en: 'excluded: history too short' },
@@ -1938,18 +1947,18 @@
             '<td class="num mono cb-muted">' + nfmt(info(x.k, 1)) + '</td><td class="num mono cb-muted">' + (info(x.k, 0) === null ? '—' : info(x.k, 0)) + '</td>';
           if(x.excl){
             var r = XREASON[x.excl] || { fr: 'exclue', en: 'excluded' };
-            return '<tr class="md-excl' + (i >= 5 ? ' md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
+            return '<tr class="md-excl' + (i >= 5 ? ' md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + nominalTag(x.k) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
               '<td colspan="4" class="md-excl-why">' + esc(lbl(r.fr, r.en)) + '</td>' + stats + '<td class="num mono cb-muted">—</td></tr>';
           }
-          return '<tr class="' + (i >= 5 ? 'md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
+          return '<tr class="' + (i >= 5 ? 'md-more' : '') + '"><td class="mc-name">' + esc(seriesName(x.k)) + nominalTag(x.k) + '</td><td class="cb-muted">' + esc(cat ? lbl(cat.fr, cat.en) : '') + '</td>' +
             '<td class="num mono cb-muted">' + z(x.zP) + '</td><td class="num mono">' + z(x.zN) + '</td>' +
             '<td class="num mono">' + (isNum(x.c) ? fmtScore(x.c, true) : '—') + '</td>' +
             '<td class="num mono"><span class="md-delta ' + tone(x.d, .5) + '">' + fmtScore(x.d, true) + '</span></td>' + stats +
             '<td class="num mono cb-muted">' + sw + '</td></tr>';
         }).join('') + '</tbody></table></div>' +
         (movers.length > 5 ? '<button type="button" class="btn-ghost md-more-btn" data-md-more="1">' + lbl('Voir toutes les séries', 'Show all series') + ' (' + movers.length + ')</button>' : '') +
-        '<div class="cb-source">' + lbl('z : écart de la dernière valeur à la moyenne des 3 précédentes, en écarts-types (±3 max ; chômage inversé). Écart-type mesuré autour de zéro sur 3 ans, au minimum 1,5 × la précision de publication. Variations : nombre utilisé (minimum 24 mensuelles / 8 trimestrielles, sinon série exclue). Variations d’emplois mensuelles lissées sur 3 mois. Poids cat. : part de la série dans sa catégorie (50 % max si plusieurs séries). Contribution : points de score apportés par la série. Effet 1 mois : variation de cette contribution.',
-          'z: gap between the latest value and the average of the previous 3, in standard deviations (±3 max; unemployment inverted). Standard deviation measured around zero over 3 years, at least 1.5 × the publication precision. Changes: number used (at least 24 monthly / 8 quarterly, otherwise the series is excluded). Monthly job changes smoothed over 3 months. Cat. weight: the series’ share of its category (50% max with several series). Contribution: score points brought by the series. 1-month effect: change in that contribution.') + '</div></div>';
+        '<div class="cb-source">' + lbl('z : écart de la dernière valeur à la moyenne des 3 précédentes, en écarts-types (±3 max ; chômage inversé). Écart-type des variations sur 3 ans (autour de leur moyenne), au minimum 1,5 × la précision de publication. Variations : nombre utilisé (minimum 24 mensuelles / 8 trimestrielles, sinon série exclue). Variations d’emplois mensuelles lissées sur 3 mois. Poids cat. : part de la série dans sa catégorie (50 % max si plusieurs séries). Contribution : points de score apportés par la série. Effet 1 mois : variation de cette contribution.',
+          'z: gap between the latest value and the average of the previous 3, in standard deviations (±3 max; unemployment inverted). Standard deviation of changes over 3 years (around their mean), at least 1.5 × the publication precision. Changes: number used (at least 24 monthly / 8 quarterly, otherwise the series is excluded). Monthly job changes smoothed over 3 months. Cat. weight: the series’ share of its category (50% max with several series). Contribution: score points brought by the series. 1-month effect: change in that contribution.') + '</div></div>';
     } else {
       h += '<div class="cb-source md-note">' + lbl('Détail par série disponible après la migration 009 et le prochain calcul.', 'Per-series detail available after migration 009 and the next computation.') + '</div>';
     }
