@@ -7,6 +7,7 @@
 // ════════════════════════════════════════════════════════════════
 
 import { OFFICIAL, fetchOfficial } from './cb-official.js';
+import { readMeetings, active } from './cb-calendar.js';
 
 export const BANKS = {
   USD: { bank: 'Fed',  bis: 'US', pmQuery: 'Fed Decision',                         pmTitle: /^Fed decision in /i },
@@ -140,9 +141,7 @@ export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {})
     cbq = await sb.from('central_banks').select('currency, manual_override, rate, rate_upper, rate_as_of, rate_source, last_change_date, last_change_bps');
   }
   if (cbq.error) throw new Error('lecture central_banks : ' + cbq.error.message);
-  const { data: meetings, error: e2 } = await sb.from('cb_meetings')
-    .select('currency, meeting_date').gte('meeting_date', today).order('meeting_date');
-  if (e2) throw new Error('lecture cb_meetings : ' + e2.message);
+  const meetings = active((await readMeetings(sb, today)).rows);   // dates remplacées ignorées
 
   const prevRows = {}; for (const r of cbq.data || []) prevRows[r.currency] = r;
   const locked = new Set((cbq.data || []).filter(r => r.manual_override).map(r => r.currency));
@@ -257,9 +256,7 @@ async function searchEvents(fetchImpl, q) {
 
 export async function runPolymarket({ sb, fetchImpl = fetch, now = new Date() } = {}) {
   const from = isoDay(now.getTime() - DAY);   // la réunion du jour reste suivie
-  const { data: meetings, error } = await sb.from('cb_meetings')
-    .select('currency, meeting_date').gte('meeting_date', from).order('meeting_date');
-  if (error) throw new Error('lecture cb_meetings : ' + error.message);
+  const meetings = active((await readMeetings(sb, from)).rows);    // dates remplacées ignorées
 
   const byCur = {};
   for (const m of meetings || []) (byCur[m.currency] ||= []).push(m.meeting_date);

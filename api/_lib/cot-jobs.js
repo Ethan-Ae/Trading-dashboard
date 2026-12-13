@@ -2,7 +2,7 @@
 //  Collecte COT (CFTC, API publique Socrata publicreporting.cftc.gov)
 //   - Legacy futures only (6dca-aqww) : non-commerciaux long / short
 //   - TFF futures only    (gpe5-46if) : leveraged funds + asset managers
-//  Relit 3 ans à chaque passage (2 requêtes) → historique complet dès le
+//  Relit 6 ans à chaque passage (2 requêtes) → historique complet dès le
 //  1er lancement, révisions CFTC reprises. Écrit UNIQUEMENT dans
 //  cot_reports (upsert sur report_date + currency). Aucune suppression.
 // ════════════════════════════════════════════════════════════════
@@ -22,7 +22,7 @@ const CUR_OF = Object.fromEntries(Object.entries(COT_CONTRACTS).map(([c, k]) => 
 const BASE = 'https://publicreporting.cftc.gov/resource';
 export const DS_LEGACY = '6dca-aqww';
 export const DS_TFF    = 'gpe5-46if';
-const YEARS = 3;
+const YEARS = 6;   // 3 ans affichés + 3 ans pour que l'indice COT 3 ans soit complet partout
 
 const int = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : null; };
 const diff = (a, b) => (a === null || b === null) ? null : a - b;

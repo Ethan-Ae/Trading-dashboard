@@ -88,7 +88,7 @@
         page.innerHTML =
           '<div class="mk-head mk-head-row">' +
             '<div><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div>' +
-            '<div class="mk-sub" id="cb-updated"></div></div>' +
+            '<div class="mk-fresh" data-fresh-job="cb-rates"></div><div class="mk-sub" id="cb-updated"></div></div>' +
             '<button type="button" class="btn-ghost cb-edit-btn" id="cb-edit-btn" style="display:none" data-fr="✏️ Modifier" data-en="✏️ Edit"></button>' +
           '</div>' +
           '<div id="cb-body"></div>';
@@ -96,7 +96,7 @@
         page.innerHTML =
           '<div class="mk-head mk-head-row">' +
             '<div><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div>' +
-            '<div class="mk-sub" id="cot-updated"></div></div>' +
+            '<div class="mk-fresh" data-fresh-job="cot"></div><div class="mk-sub" id="cot-updated"></div></div>' +
             '<button type="button" class="btn-ghost cb-edit-btn" id="cot-admin-btn" style="display:none" data-fr="⚙️ Admin" data-en="⚙️ Admin"></button>' +
           '</div>' +
           '<div id="cot-body"></div>';
@@ -121,6 +121,8 @@
     });
     if(window.cbRender) window.cbRender();
     if(window.cotRender) window.cotRender();
+    if(window.freshRender) window.freshRender();
+    if(window.adminAlertsRender) window.adminAlertsRender();
   }
 
   // ── Affichage de l'espace actif ────────────────────────────────────────────
@@ -148,6 +150,7 @@
     lastPage[space] = page;
     if(page === 'mk-cb' && window.cbOnShow) window.cbOnShow();
     if(page === 'mk-cot' && window.cotOnShow) window.cotOnShow();
+    if(window.freshRefresh) window.freshRefresh();
     if(space !== currentSpace){
       currentSpace = space;
       storeSpace(space);
@@ -342,8 +345,6 @@
     if(rows === null){ body.innerHTML = '<div class="cb-state">' + lbl('Chargement…', 'Loading…') + '</div>'; return; }
     if(!rows.length){ destroyCharts(); body.innerHTML = '<div class="cb-state">' + lbl('Aucune donnée pour le moment.', 'No data yet.') + '</div>'; if(upd) upd.textContent = ''; return; }
 
-    var last = rows.reduce(function(m, r){ return (r.updated_at && (!m || r.updated_at > m)) ? r.updated_at : m; }, null);
-    if(upd) upd.textContent = last ? lbl('Mis à jour le ', 'Updated ') + new Date(last).toLocaleDateString(locale(), { day: '2-digit', month: 'short', year: 'numeric' }) : '';
 
     var h = '<div class="cb-table-wrap"><table class="cb-table"><thead><tr>' +
       '<th>' + lbl('Devise', 'Currency') + '</th>' +
@@ -529,7 +530,7 @@
       var since = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
       var res = await Promise.all([
         client.from('central_banks').select(COLS_URL),
-        client.from('cb_meetings').select('currency, meeting_date, tentative').gte('meeting_date', since).order('meeting_date'),
+        client.from('cb_meetings').select('currency, meeting_date, tentative, superseded_by').gte('meeting_date', since).order('meeting_date'),
         loadProbs()
       ]);
       var cb = res[0];
@@ -538,7 +539,9 @@
       if(cb.error){ cb = await client.from('central_banks').select(COLS_BASE); }
       if(cb.error) throw cb.error;
       rows = cb.data || [];
-      meetings = (res[1] && !res[1].error && res[1].data) ? res[1].data : [];
+      var mt = res[1];
+      if(mt && mt.error) mt = await client.from('cb_meetings').select('currency, meeting_date, tentative').gte('meeting_date', since).order('meeting_date');   // migration 007 pas encore passée
+      meetings = (mt && !mt.error && mt.data) ? mt.data.filter(function(m){ return !m.superseded_by; }) : [];
       history = {};
     } catch(e){
       console.error('[CB] lecture échec', e);
@@ -609,19 +612,22 @@
     ov.querySelector('#cb-auto').innerHTML =
       '<div class="cb-auto">' +
         '<div class="cb-form-head"><b>' + lbl('Collecte automatique', 'Automatic collection') + '</b> · ' +
-          lbl('taux (BIS + communiqués officiels) et Polymarket chaque heure', 'rates (BIS + official releases) and Polymarket hourly') + '</div>' +
+          lbl('taux (BIS + communiqués officiels) et Polymarket chaque heure · calendrier officiel des réunions le 1er de chaque mois', 'rates (BIS + official releases) and Polymarket hourly · official meeting calendar on the 1st of each month') + '</div>' +
         '<div class="cb-auto-row">' +
           '<button type="button" class="btn-ghost" data-job="cb-rates">↻ ' + lbl('Taux', 'Rates') + '</button>' +
           '<button type="button" class="btn-ghost" data-job="cb-polymarket">↻ Polymarket</button>' +
+          '<button type="button" class="btn-ghost" data-job="cb-calendar">↻ ' + lbl('Calendrier', 'Calendar') + '</button>' +
           '<span class="cb-form-msg" id="cb-job-msg"></span>' +
         '</div>' +
         '<label class="cb-check"><input type="checkbox" id="cb-public"' + (isPublic ? ' checked' : '') + '> ' +
           lbl('Probabilités Polymarket visibles par les clients', 'Polymarket odds visible to customers') +
           ' <span class="cb-muted">' + lbl('(à activer seulement après accord écrit de Polymarket)', '(enable only after written agreement from Polymarket)') + '</span></label>' +
         '<div class="cb-form-msg" id="cb-public-msg"></div>' +
+        '<div class="cb-form-head cb-alerts-head"><b>' + lbl('Alertes', 'Alerts') + '</b></div><div id="cb-alerts" class="cb-alerts-list"></div>' +
       '</div>';
     ov.querySelectorAll('[data-job]').forEach(function(b){ b.addEventListener('click', function(){ runJob(b); }); });
     ov.querySelector('#cb-public').addEventListener('change', function(e){ setPublic(e.target); });
+    if(window.adminAlertsLoad) window.adminAlertsLoad();
 
     var byCur = {}; (rows || []).forEach(function(r){ byCur[r.currency] = r; });
     var biasOpts = [['', '—'], ['hausse', lbl('Hausse', 'Hike')], ['pause', lbl('Pause', 'Hold')], ['baisse', lbl('Baisse', 'Cut')]];
@@ -703,6 +709,8 @@
         (d.official && d.official.length ? ' · ' + lbl('communiqués officiels appliqués : ', 'official releases applied: ') + d.official.join(', ') : '') + (d.errors && d.errors.length ? ' · ' + d.errors.join(' | ') : '');
       await load();
       if(job === 'cb-rates') await refreshSources();
+      if(window.adminAlertsLoad) window.adminAlertsLoad();
+      if(job === 'cb-rates' && window.freshInvalidate) window.freshInvalidate('cb-rates');
     } catch(e){
       msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);
     } finally { btn.disabled = false; }
@@ -837,14 +845,13 @@
   function curLabel(cur){ var m = META[cur]; return (m && m.label) || cur; }
 
   // Indice COT pour chaque point de la série (fenêtre glissante de 3 ans)
-  // (null tant que l'historique disponible couvre moins d'un an : pas significatif)
-  var MIN_DAYS = 364;
+  // (6 ans chargés : la fenêtre de 3 ans est complète sur toute la période affichée)
   function cotIndex(rows, key){
-    var out = [], start = 0, first = rows.length ? utc(rows[0].report_date) : 0;
+    var out = [], start = 0;
     for(var i = 0; i < rows.length; i++){
       var v = rows[i][key];
       var t = utc(rows[i].report_date);
-      if(!isNum(v) || t - first < MIN_DAYS * 86400000){ out.push(null); continue; }
+      if(!isNum(v)){ out.push(null); continue; }
       while(utc(rows[start].report_date) < t - WINDOW_DAYS * 86400000) start++;
       var mn = Infinity, mx = -Infinity;
       for(var j = start; j <= i; j++){ var x = rows[j][key]; if(isNum(x)){ x = Number(x); if(x < mn) mn = x; if(x > mx) mx = x; } }
@@ -957,17 +964,9 @@
       legendHtml() +
       '<div class="cb-chart-card"><div class="cb-chart-title">' + lbl('Position nette (contrats)', 'Net position (contracts)') + '</div><div class="cb-chart-box cot-net-box"><canvas id="cot-net"></canvas></div></div>' +
       '<div class="cb-chart-card cot-idx-card"><div class="cb-chart-title">' + lbl('Indice COT 3 ans (0–100)', 'COT index 3y (0–100)') + '</div><div class="cb-chart-box cot-idx-box"><canvas id="cot-idx"></canvas></div></div>' +
-      '<div class="cb-source">' + lbl('Source : CFTC · publié le ', 'Source: CFTC · published ') + '<span class="mono">' + pubDate(last.report_date) + '</span>' +
-        (partialUntil(s) ? ' · ' + lbl('indice : avant le ', 'index: before ') + '<span class="mono">' + fmtDay(partialUntil(s)) + '</span>' + lbl(', calculé sur l’historique disponible (dès 1 an) au lieu de 3 ans', ', computed on the available history (from 1 year) instead of 3 years') : '') + '</div>' +
+      '<div class="cb-source">' + lbl('Source : CFTC · publié le ', 'Source: CFTC · published ') + '<span class="mono">' + pubDate(last.report_date) + '</span></div>' +
       '</div>';
     drawCharts(s);
-  }
-
-  // Date à partir de laquelle la fenêtre de l'indice couvre 3 ans complets (null si toujours le cas)
-  function partialUntil(s){
-    if(!s.length) return null;
-    var full = utc(s[0].report_date) + (WINDOW_DAYS - 7) * 86400000;
-    return utc(s[s.length - 1].report_date) > utc(s[0].report_date) ? Math.min(full, utc(s[s.length - 1].report_date)) : null;
   }
 
   // Zones « extrêmes » (< 10 et > 90) en fond du graphe de l'indice
@@ -985,8 +984,13 @@
     }
   };
 
-  function drawCharts(s){
+  function drawCharts(all){
     if(!chartOk()) return;
+    // Indices calculés sur tout l'historique (6 ans), affichage limité aux 3 dernières années
+    var cut = utc(all[all.length - 1].report_date) - WINDOW_DAYS * 86400000, from = 0;
+    while(from < all.length - 1 && utc(all[from].report_date) < cut) from++;
+    var s = all.slice(from);
+    var idxOf = function(key){ return cotIndex(all, key).slice(from); };
     var d = { color: '#aeaeb2', grid: 'rgba(255,255,255,.06)', font: { family: "'JetBrains Mono','SF Mono',Menlo,monospace", size: 11 } };
     var narrow = window.innerWidth < 640;
     var labels = s.map(function(r){ return fmtDay(utc(r.report_date), { day: undefined, month: 'short', year: '2-digit' }); });
@@ -1009,7 +1013,7 @@
     var cvI = document.getElementById('cot-idx');
     if(cvI) charts.push(new Chart(cvI, {
       type: 'line',
-      data: { labels: labels, datasets: ser.map(function(x){ return ds(x, cotIndex(s, x.key)); }) },
+      data: { labels: labels, datasets: ser.map(function(x){ return ds(x, idxOf(x.key)); }) },
       options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
         plugins: { legend: { display: false }, tooltip: { callbacks: { title: tipTitle, label: function(c){ return c.dataset.label + ' : ' + Math.round(c.parsed.y); } } } },
         scales: { y: { min: 0, max: 100, ticks: { color: d.color, font: d.font, stepSize: 10, autoSkip: false, callback: function(v){ return (v === 0 || v === 10 || v === 50 || v === 90 || v === 100) ? v : ''; } }, grid: { color: d.grid } },
@@ -1046,7 +1050,7 @@
     loading = true; loadError = null;
     render();
     try {
-      var since = new Date(Date.now() - (WINDOW_DAYS + 7) * 86400000).toISOString().slice(0, 10);
+      var since = new Date(Date.now() - (2 * WINDOW_DAYS + 14) * 86400000).toISOString().slice(0, 10);   // 6 ans
       var r = await fetchAll(client, COLS_FULL, since);
       hasTff = true;
       if(r.error){ hasTff = false; r = await fetchAll(client, COLS_BASE, since); }   // migration 006 pas encore passée
@@ -1139,7 +1143,7 @@
     ov.querySelector('#cot-modal-body').innerHTML =
       '<div class="cb-auto">' +
         '<div class="cb-form-head"><b>' + lbl('Collecte automatique', 'Automatic collection') + '</b> · ' +
-          lbl('CFTC (Legacy + TFF, 3 ans) chaque samedi à 08:00 UTC', 'CFTC (Legacy + TFF, 3 years) every Saturday at 08:00 UTC') + '</div>' +
+          lbl('CFTC (Legacy + TFF, 6 ans) chaque samedi à 08:00 UTC', 'CFTC (Legacy + TFF, 6 years) every Saturday at 08:00 UTC') + '</div>' +
         '<div class="cb-auto-row"><button type="button" class="btn-ghost" id="cot-run-btn">↻ COT</button><span class="cb-form-msg" id="cot-job-msg"></span></div>' +
         '<div class="cb-form-head">' + lbl('Dernière collecte', 'Last collection') + '</div><div id="cot-log">' + logHtml() + '</div>' +
       '</div>';
@@ -1160,7 +1164,11 @@
       await load();
     } catch(e){
       msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);
-    } finally { btn.disabled = false; loadLog(); }
+    } finally {
+      btn.disabled = false; loadLog();
+      if(window.freshInvalidate) window.freshInvalidate('cot');
+      if(window.adminAlertsLoad) window.adminAlertsLoad();
+    }
   }
 
   // ── Événements ─────────────────────────────────────────────────────────────
@@ -1192,4 +1200,206 @@
   window.cotRender = render;
   window.cotSelect = select;
   window.cotReload = function(){ loadError = null; load(); };
+})();
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  FRAÎCHEUR DES DONNÉES (pages Marchés, visible par les clients)
+//  « ● Mis à jour il y a X » basé sur la dernière collecte RÉUSSIE (data_fetch_log,
+//  lisible par les utilisateurs connectés). Vert : à jour ; orange : en retard ;
+//  rouge : la collecte échoue depuis plus de 24 h (7 jours pour le COT).
+// ═════════════════════════════════════════════════════════════════════════════
+(function(){
+  'use strict';
+  var H = 3600000, D = 24 * H;
+  var JOBS = {
+    'cb-rates': { okMs: 2 * H, redMs: D },        // collecte horaire
+    'cot':      { okMs: 8 * D, redMs: 7 * D }     // collecte hebdomadaire (samedi)
+  };
+  var OK = ['ok', 'partial', 'alert'];
+  var cache = {}, pending = {};
+
+  function lbl(fr, en){ return (typeof L === 'function') ? L(fr, en) : fr; }
+  function getSb(){ try { return (typeof sb !== 'undefined') ? sb : null; } catch(e){ return null; } }
+  function getUser(){ try { return (typeof currentUser !== 'undefined') ? currentUser : null; } catch(e){ return null; } }
+
+  function ago(ms){
+    var m = Math.max(0, Math.round(ms / 60000));
+    if(m < 1) return lbl("à l'instant", 'just now');
+    if(m < 60) return lbl('il y a ' + m + ' min', m + ' min ago');
+    var h = Math.round(m / 60);
+    if(h < 48) return lbl('il y a ' + h + ' h', h + ' h ago');
+    var d = Math.round(h / 24);
+    return lbl('il y a ' + d + ' j', d + (d > 1 ? ' days ago' : ' day ago'));
+  }
+
+  function stateOf(job){
+    var c = cache[job], cfg = JOBS[job];
+    if(!c || !cfg || (!c.lastOk && !c.lastRun)) return null;
+    var now = Date.now(), okAge = c.lastOk ? now - Date.parse(c.lastOk) : Infinity;
+    if(c.lastRun && c.lastRun.status === 'error' && okAge > cfg.redMs) return { cls: 'red', okAge: okAge };
+    if(okAge <= cfg.okMs) return { cls: 'green', okAge: okAge };
+    return { cls: 'orange', okAge: okAge };
+  }
+
+  function render(){
+    document.querySelectorAll('.mk-fresh[data-fresh-job]').forEach(function(el){
+      var st = getUser() ? stateOf(el.getAttribute('data-fresh-job')) : null;
+      if(!st){ el.innerHTML = ''; el.removeAttribute('title'); return; }
+      var txt = st.okAge === Infinity ? lbl('Pas encore de mise à jour', 'No update yet') : lbl('Mis à jour ', 'Updated ') + ago(st.okAge);
+      if(st.cls === 'red') txt = lbl('Collecte en échec · ', 'Collection failing · ') + txt.charAt(0).toLowerCase() + txt.slice(1);
+      var tip = st.cls === 'green' ? lbl('Données à jour', 'Data up to date')
+              : st.cls === 'orange' ? lbl('Mise à jour en retard : les dernières données connues sont affichées', 'Update delayed: showing the latest known data')
+              : lbl('La collecte échoue : les dernières données connues sont affichées', 'Collection is failing: showing the latest known data');
+      el.innerHTML = '<span class="mk-dot ' + st.cls + '"></span>' + txt;
+      el.title = tip;
+    });
+  }
+
+  async function fetchJob(job){
+    var client = getSb(); if(!client || !getUser() || pending[job]) return;
+    pending[job] = true;
+    try {
+      var r = await Promise.all([
+        client.from('data_fetch_log').select('ran_at, status').eq('job', job).order('ran_at', { ascending: false }).limit(1),
+        client.from('data_fetch_log').select('ran_at').eq('job', job).in('status', OK).order('ran_at', { ascending: false }).limit(1)
+      ]);
+      if(!r[0].error && !r[1].error){
+        cache[job] = { lastRun: (r[0].data || [])[0] || null, lastOk: ((r[1].data || [])[0] || {}).ran_at || null, at: Date.now() };
+      }
+    } catch(e){ /* indicateur masqué, la page reste utilisable */ }
+    finally { pending[job] = false; render(); }
+  }
+
+  // Recharge les collectes des pages visibles (au plus toutes les 5 min, sauf force)
+  function refresh(force){
+    var jobs = {};
+    document.querySelectorAll('.page.active .mk-fresh[data-fresh-job], .mk-fresh[data-fresh-job]').forEach(function(el){
+      var page = el.closest('.page');
+      if(page && page.offsetParent === null && !force) return;   // page masquée
+      jobs[el.getAttribute('data-fresh-job')] = true;
+    });
+    Object.keys(jobs).forEach(function(j){
+      var c = cache[j];
+      if(force || !c || Date.now() - c.at > 5 * 60000) fetchJob(j);
+    });
+    render();
+  }
+
+  setInterval(function(){ render(); refresh(false); }, 60000);
+  try {
+    var client = getSb();
+    if(client) client.auth.onAuthStateChange(function(event){
+      setTimeout(function(){
+        if(event === 'SIGNED_OUT'){ cache = {}; render(); return; }
+        if(event !== 'TOKEN_REFRESHED') refresh(false);
+      }, 0);
+    });
+  } catch(e){}
+
+  window.freshRender = render;
+  window.freshRefresh = function(){ setTimeout(function(){ refresh(false); }, 0); };
+  window.freshInvalidate = function(job){ delete cache[job]; refresh(true); };
+})();
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  ALERTES ADMIN — bandeau discret en haut de chaque page (compte admin seul)
+//  Source : /api/admin/alerts (vérifié côté serveur). Une alerte disparaît quand
+//  elle est résolue (le serveur ne la renvoie plus) ou quand on la ferme (×) ;
+//  les alertes fermées restent listées dans la fenêtre « Modifier ».
+// ═════════════════════════════════════════════════════════════════════════════
+(function(){
+  'use strict';
+  var API = '/api/admin/alerts';
+  var KEY = 'admin_alerts_dismissed';
+  var alerts = [], isAdmin = false, loading = false, loadedOnce = false;
+
+  function lbl(fr, en){ return (typeof L === 'function') ? L(fr, en) : fr; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function getSb(){ try { return (typeof sb !== 'undefined') ? sb : null; } catch(e){ return null; } }
+  function safeUrl(u){ return /^https:\/\//i.test(u || '') ? u : ''; }
+
+  function readDismissed(){ try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch(e){ return {}; } }
+  function writeDismissed(d){ try { localStorage.setItem(KEY, JSON.stringify(d)); } catch(e){} }
+
+  function bar(){
+    var el = document.getElementById('admin-alerts-bar');
+    if(el) return el;
+    var main = document.querySelector('.main');
+    if(!main) return null;
+    el = document.createElement('div');
+    el.id = 'admin-alerts-bar';
+    el.className = 'admin-alerts';
+    el.setAttribute('role', 'status');
+    main.insertBefore(el, main.firstChild);
+    el.addEventListener('click', function(e){
+      var b = e.target.closest('[data-dismiss]');
+      if(!b) return;
+      var d = readDismissed(); d[b.getAttribute('data-dismiss')] = Date.now(); writeDismissed(d);
+      render();
+    });
+    return el;
+  }
+
+  function icon(level){ return level === 'error' ? '⛔' : (level === 'warn' ? '⚠️' : 'ℹ️'); }
+  function line(a, withClose, dismissed){
+    var u = safeUrl(a.url);
+    return '<div class="admin-alert ' + esc(a.level) + (dismissed ? ' dismissed' : '') + '"><span class="admin-alert-ic">' + icon(a.level) + '</span>' +
+      '<span class="admin-alert-txt">' + esc(lbl(a.fr, a.en)) +
+      (u ? ' <a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + lbl('Source ↗', 'Source ↗') + '</a>' : '') +
+      (dismissed ? ' <span class="cb-muted">(' + lbl('masquée du bandeau', 'hidden from banner') + ')</span>' : '') + '</span>' +
+      (withClose ? '<button type="button" class="admin-alert-x" data-dismiss="' + esc(a.id) + '" aria-label="' + esc(lbl('Fermer', 'Close')) + '">×</button>' : '') +
+      '</div>';
+  }
+
+  function render(){
+    var d = readDismissed();
+    var el = bar();
+    if(el){
+      var shown = isAdmin ? alerts.filter(function(a){ return !d[a.id]; }) : [];
+      el.innerHTML = shown.map(function(a){ return line(a, true, false); }).join('');
+      el.style.display = shown.length ? '' : 'none';
+    }
+    var list = document.getElementById('cb-alerts');
+    if(list){
+      if(!loadedOnce) list.innerHTML = '<div class="cb-status cb-muted">' + lbl('Chargement…', 'Loading…') + '</div>';
+      else list.innerHTML = alerts.length ? alerts.map(function(a){ return line(a, false, !!d[a.id]); }).join('')
+        : '<div class="cb-status"><span class="cb-ok">✓ ' + lbl('Aucune alerte', 'No alerts') + '</span></div>';
+    }
+  }
+
+  async function load(){
+    var client = getSb(); if(!client || loading) return;
+    loading = true;
+    try {
+      var s = await client.auth.getSession();
+      var token = s && s.data && s.data.session ? s.data.session.access_token : null;
+      if(!token){ isAdmin = false; alerts = []; return; }
+      var res = await fetch(API, { headers: { Authorization: 'Bearer ' + token } });
+      var data = await res.json().catch(function(){ return {}; });
+      if(!res.ok) return;
+      isAdmin = !!data.admin;
+      alerts = isAdmin ? (data.alerts || []) : [];
+      loadedOnce = true;
+      // Oublie les fermetures d'alertes résolues (le stockage ne grossit pas)
+      var d = readDismissed(), ids = {}, changed = false;
+      alerts.forEach(function(a){ ids[a.id] = true; });
+      Object.keys(d).forEach(function(k){ if(!ids[k]){ delete d[k]; changed = true; } });
+      if(changed) writeDismissed(d);
+    } catch(e){ /* silencieux : le bandeau reste tel quel */ }
+    finally { loading = false; render(); }
+  }
+
+  setInterval(function(){ if(isAdmin) load(); }, 15 * 60000);
+  try {
+    var client = getSb();
+    if(client) client.auth.onAuthStateChange(function(event){
+      setTimeout(function(){
+        if(event === 'SIGNED_OUT'){ isAdmin = false; alerts = []; loadedOnce = false; render(); return; }
+        if(event !== 'TOKEN_REFRESHED') load();
+      }, 0);
+    });
+  } catch(e){}
+
+  window.adminAlertsLoad = function(){ render(); load(); };
+  window.adminAlertsRender = render;
 })();
