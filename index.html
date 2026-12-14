@@ -3573,26 +3573,93 @@ let CONFLUENCES = (()=>{ try{ const v=JSON.parse(localStorage.getItem('confluenc
 function saveConfluences(){ localStorage.setItem('confluences_items', JSON.stringify(CONFLUENCES)); savePrefColumn('confluences', CONFLUENCES); }
 
 // ─── Journal mensuel (bilan de fin de mois) — { "YYYY-MM": "texte" } ───
-// Cache local immédiat + sync Supabase (colonne user_preferences.monthly_notes, JSONB).
-// La sauvegarde/chargement des notes est ISOLÉE des autres préférences : si la colonne
-// n'existe pas encore, seules les notes retombent sur le cache local, sans casser le reste.
-let MONTHLY_NOTES = (()=>{ try{ const v=JSON.parse(localStorage.getItem('monthly_notes')||'null'); return (v&&typeof v==='object'&&!Array.isArray(v))?v:{}; }catch(e){ return {}; } })();
-function monthlyNoteKey(y,m){ return `${y}-${String(m+1).padStart(2,'0')}`; }
+// Base = user_preferences.monthly_notes (JSONB), même format qu'avant.
+// Règle : AUCUN texte ne doit jamais être perdu.
+//  · Cache local PAR COMPTE : clé « monthly_notes:<user_id> ».
+//  · L'ancienne clé « monthly_notes » (avant le cache par compte) n'est JAMAIS
+//    modifiée ni supprimée. Elle est importée une seule fois par navigateur
+//    (marqueur NOTES_LEGACY_FLAG), et seulement si le compte n'a aucune note en base.
+//  · Chargement = FUSION (base + mois présents seulement en local, renvoyés en base).
+//    Conflit sur un mois : la base gagne, la version locale va dans la sauvegarde
+//    « monthly_notes_backup:<user_id> » (ajout seulement, jamais vidée).
+//  · Sauvegarde = relit la base et fusionne avant d'écrire ; on ne retire que les
+//    mois vidés volontairement ; jamais d'objet vide si la base contient des notes.
+//  · Chargement/sauvegarde ISOLÉS des autres préférences.
+const NOTES_LEGACY_KEY  = 'monthly_notes';
+const NOTES_LEGACY_FLAG = 'monthly_notes_legacy_imported';
+let MONTHLY_NOTES = {};
+let _notesUid = null;          // compte dont les notes sont en mémoire
+let _notesLoaded = false;      // fusion initiale terminée pour _notesUid
+const _notesDirty = new Set(); // mois modifiés ici et pas encore envoyés
+const _notesDeleted = new Set(); // mois vidés volontairement ici, pas encore envoyés
 let _saveNotesTimer = null;
+function monthlyNoteKey(y,m){ return `${y}-${String(m+1).padStart(2,'0')}`; }
+function _isNotesObj(v){ return !!v && typeof v==='object' && !Array.isArray(v); }
+function _notesLocalKey(uid){ return 'monthly_notes:'+uid; }
+function _readNotesLS(key){
+  try{ const v=JSON.parse(localStorage.getItem(key)||'null'); return _isNotesObj(v)?v:{}; }catch(e){ return {}; }
+}
+function _writeNotesLocal(){
+  if(!_notesUid) return;
+  try{ localStorage.setItem(_notesLocalKey(_notesUid), JSON.stringify(MONTHLY_NOTES)); }catch(e){}
+}
+// Ajoute une version de note à la sauvegarde locale (sans doublon). Retourne true si ajoutée.
+function _backupNote(uid, month, text, reason){
+  if(!uid || !text || !String(text).trim()) return false;
+  const key='monthly_notes_backup:'+uid;
+  let arr=[]; try{ const v=JSON.parse(localStorage.getItem(key)||'[]'); if(Array.isArray(v)) arr=v; }catch(e){}
+  if(arr.some(b=>b && b.month===month && b.text===text)) return false;
+  arr.push({ month, text, reason, at:new Date().toISOString() });
+  try{ localStorage.setItem(key, JSON.stringify(arr)); }catch(e){ console.error('[Notes] sauvegarde locale impossible', e); }
+  return true;
+}
+function resetMonthlyNotes(){
+  clearTimeout(_saveNotesTimer);
+  MONTHLY_NOTES = {}; _notesUid = null; _notesLoaded = false;
+  _notesDirty.clear(); _notesDeleted.clear();
+}
 function setMonthlyNote(key,val){
   if(!key) return;
-  if(val && val.trim()) MONTHLY_NOTES[key]=val; else delete MONTHLY_NOTES[key];
-  try{ localStorage.setItem('monthly_notes', JSON.stringify(MONTHLY_NOTES)); }catch(e){}
+  if(val && val.trim()){ MONTHLY_NOTES[key]=val; _notesDirty.add(key); _notesDeleted.delete(key); }
+  else { delete MONTHLY_NOTES[key]; _notesDeleted.add(key); _notesDirty.delete(key); }
+  _writeNotesLocal();
   const savedEl=document.getElementById('month-journal-saved');
   if(savedEl) savedEl.textContent = L('Enregistré','Saved')+' ✓';
   if(!currentUser) return;
   clearTimeout(_saveNotesTimer);
-  _saveNotesTimer=setTimeout(async()=>{
-    try{
-      const { error } = await sb.from('user_preferences').upsert({ user_id: currentUser.id, monthly_notes: MONTHLY_NOTES }, { onConflict:'user_id' });
-      if(error) console.error('[Notes] save error (colonne monthly_notes manquante ?)', error);
-    }catch(e){ console.error('[Notes] exception', e); }
-  }, 600);
+  _saveNotesTimer=setTimeout(saveMonthlyNotes, 600);
+}
+async function saveMonthlyNotes(){
+  if(!currentUser || !_notesLoaded || _notesUid!==currentUser.id) return; // la fusion initiale enverra
+  const uid=_notesUid;
+  try{
+    const { data, error } = await sb.from('user_preferences').select('monthly_notes').eq('user_id', uid).maybeSingle();
+    if(error){ console.error('[Notes] relecture échouée — envoi annulé, cache local conservé', error.message); return; }
+    const db = _isNotesObj(data && data.monthly_notes) ? data.monthly_notes : {};
+    const dirty=new Set(_notesDirty), deleted=new Set(_notesDeleted);
+    const payload={...db};
+    let backedUp=false;
+    for(const k of Object.keys(MONTHLY_NOTES)){
+      if(dirty.has(k) || !(k in payload)) payload[k]=MONTHLY_NOTES[k];
+      else if(payload[k]!==MONTHLY_NOTES[k]) backedUp=_backupNote(uid,k,MONTHLY_NOTES[k],'conflict-save')||backedUp;
+    }
+    for(const k of deleted) delete payload[k];
+    // Garde-fou : jamais d'objet vide si la base a des notes non vidées volontairement ici
+    if(!Object.keys(payload).length && Object.keys(db).some(k=>!deleted.has(k))){
+      console.error('[Notes] envoi bloqué : objet vide alors que la base contient des notes'); return;
+    }
+    const { error: upErr } = await sb.from('user_preferences').upsert({ user_id: uid, monthly_notes: payload }, { onConflict:'user_id' });
+    if(upErr){ console.error('[Notes] save error — cache local conservé', upErr); return; }
+    if(!currentUser || currentUser.id!==uid) return; // changement de compte pendant l'envoi
+    for(const k of dirty) if(MONTHLY_NOTES[k]===payload[k]) _notesDirty.delete(k);
+    for(const k of deleted) if(!(k in MONTHLY_NOTES)) _notesDeleted.delete(k);
+    const next={...payload};
+    for(const k of _notesDirty) next[k]=MONTHLY_NOTES[k];
+    for(const k of _notesDeleted) delete next[k];
+    MONTHLY_NOTES=next; _writeNotesLocal();
+    if(backedUp) showToast(L('Note du navigateur conservée en sauvegarde','Browser note kept as a backup'));
+    console.log('[Notes] sauvegardé :', Object.keys(payload).length, 'mois');
+  }catch(e){ console.error('[Notes] exception — cache local conservé', e); }
 }
 // ─── Modèle de texte pré-rempli pour chaque nouveau trade ───
 // Colonne user_preferences.trade_template (text). Chargement/sauvegarde ISOLÉS :
@@ -3653,13 +3720,43 @@ async function loadTradeTemplate(){
 
 async function loadMonthlyNotes(){
   if(!currentUser) return;
+  const uid=currentUser.id;
+  if(_notesUid!==uid){ resetMonthlyNotes(); _notesUid=uid; }
+  const local=_readNotesLS(_notesLocalKey(uid));
+  // Fusion avec ce qui est déjà en mémoire (saisi avant la fin du chargement)
+  for(const k of Object.keys(MONTHLY_NOTES)) local[k]=MONTHLY_NOTES[k];
+  for(const k of _notesDeleted) delete local[k];
+  MONTHLY_NOTES=local;
   try{
-    const { data, error } = await sb.from('user_preferences').select('monthly_notes').eq('user_id', currentUser.id).maybeSingle();
-    if(error){ console.warn('[Notes] load skipped (colonne absente ?) — cache local conservé', error.message); return; }
-    if(data && data.monthly_notes && typeof data.monthly_notes==='object' && !Array.isArray(data.monthly_notes)){
-      MONTHLY_NOTES = data.monthly_notes;
-      try{ localStorage.setItem('monthly_notes', JSON.stringify(MONTHLY_NOTES)); }catch(e){}
+    const { data, error } = await sb.from('user_preferences').select('monthly_notes').eq('user_id', uid).maybeSingle();
+    if(error){ console.warn('[Notes] load skipped — cache local conservé', error.message); return; }
+    if(!currentUser || currentUser.id!==uid) return;
+    const db = _isNotesObj(data && data.monthly_notes) ? data.monthly_notes : {};
+    const merged={...db};
+    let pushUp=false, backedUp=false;
+    // Import unique de l'ancienne clé (lue seulement, jamais modifiée ni supprimée)
+    let importedLegacy=false;
+    if(!Object.keys(db).length && !localStorage.getItem(NOTES_LEGACY_FLAG)){
+      const legacy=_readNotesLS(NOTES_LEGACY_KEY);
+      if(Object.keys(legacy).length){
+        for(const [k,v] of Object.entries(legacy)){
+          if(!(k in MONTHLY_NOTES)) MONTHLY_NOTES[k]=v;
+          else if(MONTHLY_NOTES[k]!==v) backedUp=_backupNote(uid,k,v,'legacy-conflict')||backedUp;
+        }
+        try{ localStorage.setItem(NOTES_LEGACY_FLAG, JSON.stringify({ user_id: uid, at: new Date().toISOString(), months: Object.keys(legacy).length })); }catch(e){}
+        importedLegacy=true;
+      }
     }
+    for(const [k,v] of Object.entries(MONTHLY_NOTES)){
+      if(!(k in merged) || _notesDirty.has(k)){ if(merged[k]!==v) pushUp=true; merged[k]=v; }
+      else if(merged[k]!==v) backedUp=_backupNote(uid,k,v,'conflict-load')||backedUp;
+    }
+    for(const k of _notesDeleted){ if(k in merged){ delete merged[k]; pushUp=true; } }
+    MONTHLY_NOTES=merged; _notesLoaded=true; _writeNotesLocal();
+    for(const k of Object.keys(merged)) if(!(k in db)) _notesDirty.add(k);
+    if(backedUp) showToast(L('Note du navigateur conservée en sauvegarde','Browser note kept as a backup'));
+    console.log('[Notes] chargé :', Object.keys(db).length, 'en base,', Object.keys(merged).length, 'après fusion', importedLegacy?'(ancienne clé importée)':'');
+    if(pushUp) await saveMonthlyNotes();
   }catch(e){ console.warn('[Notes] load exception — cache local conservé', e); }
 }
 
@@ -7893,6 +7990,7 @@ sb.auth.onAuthStateChange((event, session) => {
     setSignedOutUI();
     _dataLoadedForUser = null;
     prefsLoaded = false; // nouvelle session → on rebloque les sauvegardes jusqu'au prochain chargement
+    resetMonthlyNotes(); // notes du compte suivant chargées à sa connexion (cache par compte)
     return;
   }
 
