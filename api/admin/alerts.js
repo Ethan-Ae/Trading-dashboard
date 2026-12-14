@@ -31,7 +31,7 @@ const JOBS = {
 };
 const OK = ['ok', 'partial', 'alert'];
 const MACRO_SRC = { bls: 'BLS', bea: 'BEA', census: 'Census', fed: 'Fed (G.17)', eurostat: 'Eurostat', ons: 'ONS',
-  statcan: 'Statistique Canada', abs: 'ABS', bfs: 'OFS', statsnz: 'Stats NZ', estat: 'e-Stat' };
+  statcan: 'Statistique Canada', abs: 'ABS', bfs: 'OFS', statsnz: 'Stats NZ', estat: 'e-Stat (API)', estatfile: 'e-Stat (fichiers)' };
 const MACRO_GRACE_H = 3;
 
 function fmtFr(d) { const [y, m, j] = d.split('-'); return `${j}/${m}/${y}`; }

@@ -8,7 +8,9 @@
 //  Eurostat : réutilisation libre avec citation ; ONS : OGL v3 ;
 //  StatCan : Licence du gouvernement ouvert ; ABS : CC BY 4.0 ;
 //  OFS : « OPEN-BY », usage commercial permis avec source, vérifié à chaque
-//  lecture dans les métadonnées du fichier ; Stats NZ : CC BY 4.0).
+//  lecture dans les métadonnées du fichier ; Stats NZ : CC BY 4.0 ;
+//  e-Stat (Japon) : conditions types du gouvernement japonais v2.0,
+//  compatibles CC BY 4.0, + mention de crédit de l'API affichée).
 //
 //  transform : valeur affichée calculée à partir de la série brute
 //    level  → valeur telle quelle          yoy → % sur un an
@@ -21,11 +23,8 @@
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'];
 
-// Économies dont la collecte n'est pas encore branchée (affichées « en préparation »)
-export const PENDING = {
-  JPY: { fr: 'Sources japonaises (e-Stat, Cabinet Office) : branchement en cours.',
-         en: 'Japanese sources (e-Stat, Cabinet Office): connection in progress.' },
-};
+// Économies dont la collecte n'est pas encore branchée (vide : toutes branchées) (affichées « en préparation »)
+export const PENDING = {};
 
 const EUROSTAT = (ds, q) => ({ source: 'eurostat', code: `${ds}?${q}` });
 const ONS = (path) => ({ source: 'ons', code: path });
@@ -35,6 +34,10 @@ const BFS = (order, sheet, match, extra = {}) => ({ source: 'bfs', code: `${orde
 // Stats NZ : publication + fichier + code de série
 const NZ = (release, file, code, extra = {}) => ({ source: 'statsnz', code: `${release}:${code}${extra.calc ? ':' + extra.calc : ''}`,
   opt: { release, file, code, ...extra } });
+
+// e-Stat (Japon) : API (IPC, clé ESTAT_APP_ID) ou fichier Excel mis à jour sur place (statInfId)
+const ESTAT_CPI = (item, bounds) => ({ source: 'estat', code: `0004052037:${item}`, opt: { statsDataId: '0004052037', item, bounds } });
+const ESTAT_FILE = (id, tag, opt) => ({ source: 'estatfile', code: `${id}:${tag}`, opt: { id, ...opt } });
 
 export const SERIES = [
   // ─── USD ──────────────────────────────────────────────────────────────
@@ -195,6 +198,32 @@ export const SERIES = [
   { key: 'AUD.retail', currency: 'AUD', category: 'croissance', fr: 'Ventes au détail a/a (nominal)', en: 'Retail turnover y/y (nominal)',
     source: 'abs', code: 'HSI_RETAIL_TURNOVER,1.0.0/13.AUS.20.CUR.20.M', freq: 'M', transform: 'yoy', unit: '%', good: 1,
     url: 'https://www.abs.gov.au/statistics/economy/finance/monthly-household-spending-indicator', cite: 'Australian Bureau of Statistics' },
+  // ─── JPY (e-Stat : Statistics Bureau, METI) ───────────────────────────
+  //  IPC base 2025 (série raccordée depuis 1970), variation sur un an publiée.
+  //  Ventes au détail : valeur nominale (le METI ne publie pas de volume).
+  { key: 'JPY.cpi', currency: 'JPY', category: 'inflation', fr: 'IPC a/a', en: 'CPI y/y',
+    ...ESTAT_CPI('総合', { min: -10, max: 20 }), freq: 'M', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.e-stat.go.jp/dbview?sid=0004052037', cite: 'Statistics Bureau of Japan (e-Stat)' },
+  { key: 'JPY.cpi_core', currency: 'JPY', category: 'inflation', fr: 'IPC core a/a (hors produits frais)', en: 'Core CPI y/y (ex fresh food)',
+    ...ESTAT_CPI('生鮮食品を除く総合', { min: -10, max: 20 }), freq: 'M', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.e-stat.go.jp/dbview?sid=0004052037', cite: 'Statistics Bureau of Japan (e-Stat)' },
+  { key: 'JPY.unemp', currency: 'JPY', category: 'emploi', fr: 'Taux de chômage (CVS)', en: 'Unemployment rate (SA)',
+    ...ESTAT_FILE('000031831358', 'unemp', { kind: 'lfs', sheet: '季節調整値', column: '完全失業率（％）', bounds: { min: 0, max: 15 } }),
+    freq: 'M', transform: 'level', unit: '%', good: -1,
+    url: 'https://www.stat.go.jp/data/roudou/longtime/03roudou.html', cite: 'Statistics Bureau of Japan (e-Stat)' },
+  // Effectifs publiés en dizaines de milliers (万人) → × 10 = milliers
+  { key: 'JPY.emp', currency: 'JPY', category: 'emploi', fr: 'Personnes en emploi (var., CVS)', en: 'Employed persons (chg., SA)',
+    ...ESTAT_FILE('000031831358', 'emp', { kind: 'lfs', sheet: '季節調整値', column: '就業者', scale: 10, bounds: { min: 50000, max: 80000 } }),
+    freq: 'M', transform: 'diff', unit: 'k', good: 1,
+    url: 'https://www.stat.go.jp/data/roudou/longtime/03roudou.html', cite: 'Statistics Bureau of Japan (e-Stat)' },
+  { key: 'JPY.ip', currency: 'JPY', category: 'croissance', fr: 'Production industrielle a/a', en: 'Industrial production y/y',
+    ...ESTAT_FILE('000040172363', 'ip', { kind: 'iip', sheet: '生産', item: '鉱工業', bounds: { min: 30, max: 200 } }),
+    freq: 'M', transform: 'yoy', unit: '%', good: 1,
+    url: 'https://www.meti.go.jp/statistics/tyo/iip/', cite: 'METI (e-Stat)' },
+  { key: 'JPY.retail', currency: 'JPY', category: 'croissance', fr: 'Ventes au détail a/a (nominal)', en: 'Retail sales y/y (nominal)',
+    ...ESTAT_FILE('000031387992', 'retail', { kind: 'metiyoy', sheet: '前年比（change）(月次M)', column: '小売業計', bounds: { min: -30, max: 30 } }),
+    freq: 'M', transform: 'level', unit: '%', good: 1,
+    url: 'https://www.meti.go.jp/statistics/tyo/syoudou/', cite: 'METI (e-Stat)' },
   // ─── CHF (Office fédéral de la statistique, fichiers Excel « OPEN-BY ») ─
   //  Le PIB trimestriel et la confiance des consommateurs sont publiés par le
   //  SECO, dont les conditions (admin.ch) exigent un accord écrit pour toute
@@ -252,6 +281,8 @@ export const MISSING = {
          croissance: { fr: 'Production industrielle : pas de série mensuelle (ABS)', en: 'Industrial production: no monthly series (ABS)' } },
   CHF: { sentiment: { fr: 'Confiance des consommateurs (SECO) : reproduction soumise à autorisation écrite ; KOF, procure.ch : sous licence', en: 'Consumer sentiment (SECO): reproduction requires written consent; KOF, procure.ch: licensed' },
          croissance: { fr: 'PIB trimestriel (SECO) : reproduction soumise à autorisation écrite', en: 'Quarterly GDP (SECO): reproduction requires written consent' } },
+  JPY: { sentiment: { fr: 'Tankan (BoJ), confiance des ménages (Cabinet Office) : pas encore branchés', en: 'Tankan (BoJ), consumer confidence (Cabinet Office): not connected yet' },
+         croissance: { fr: 'PIB trimestriel (Cabinet Office) : pas encore branché', en: 'Quarterly GDP (Cabinet Office): not connected yet' } },
   NZD: { sentiment: { fr: 'ANZ, Westpac, NZIER : données sous licence payante', en: 'ANZ, Westpac, NZIER: paid licence' },
          croissance: { fr: 'Production industrielle : pas de série officielle mensuelle', en: 'Industrial production: no official monthly series' } },
 };

@@ -1314,9 +1314,7 @@
     { id: 'sentiment',  fr: 'Sentiment',  en: 'Sentiment' }
   ];
   // Économies pas encore branchées (même texte que api/_lib/macro-catalog.js)
-  var PENDING = {
-    JPY: { fr: 'Sources japonaises (e-Stat, Cabinet Office) : branchement en cours.', en: 'Japanese sources (e-Stat, Cabinet Office): connection in progress.' }
-  };
+  var PENDING = {};
   // Trous assumés (aucune source officielle gratuite réutilisable)
   var MISSING = {
     USD: { sentiment: { fr: 'Confiance : Michigan, Conference Board et ISM sont sous licence payante', en: 'Confidence: Michigan, Conference Board and ISM are paid licences' } },
@@ -1326,6 +1324,8 @@
            croissance: { fr: 'Production industrielle : pas de série mensuelle à l’ABS', en: 'Industrial production: no monthly ABS series' } },
     CHF: { sentiment: { fr: 'Confiance : l’indice du SECO exige une autorisation écrite pour toute reproduction ; KOF et procure.ch sont sous licence', en: 'Confidence: SECO’s index requires written consent to reproduce; KOF and procure.ch are licensed' },
            croissance: { fr: 'PIB trimestriel : publié par le SECO, reproduction soumise à autorisation écrite', en: 'Quarterly GDP: published by SECO, reproduction requires written consent' } },
+    JPY: { sentiment: { fr: 'Confiance : Tankan (BoJ) et confiance des ménages (Cabinet Office) pas encore branchés', en: 'Confidence: Tankan (BoJ) and consumer confidence (Cabinet Office) not connected yet' },
+           croissance: { fr: 'PIB trimestriel (Cabinet Office) : pas encore branché', en: 'Quarterly GDP (Cabinet Office): not connected yet' } },
     NZD: { sentiment: { fr: 'Confiance : ANZ, Westpac et NZIER sont sous licence payante', en: 'Confidence: ANZ, Westpac and NZIER are paid licences' },
            croissance: { fr: 'Production industrielle : pas de série officielle mensuelle', en: 'Industrial production: no official monthly series' } }
   };
@@ -1510,7 +1510,11 @@
     h += '<div class="cb-source">' + lbl('Sources officielles : ', 'Official sources: ') + esc(src.join(' · ')) + '. ' +
       lbl('Données reproduites avec citation de la source. ', 'Data reproduced with source attribution. ') +
       lbl('Flèche : vert = évolution favorable à l’économie, rouge = défavorable, gris = neutre (inflation). ', 'Arrow: green = favourable to the economy, red = unfavourable, grey = neutral (inflation). ') +
-      lbl('* date de collecte (heure de publication non fournie par la source).', '* collection date (release time not provided by the source).') + '</div>';
+      lbl('* date de collecte (heure de publication non fournie par la source).', '* collection date (release time not provided by the source).') +
+      // Mention de crédit exigée par les conditions de l'API e-Stat (art. 7)
+      (cur === 'JPY' ? ' ' + lbl('Ce service utilise la fonction API de e-Stat (政府統計総合窓口), mais son contenu n’est pas garanti par l’État japonais.',
+        'This service uses the API function of e-Stat, but the contents of this service are not guaranteed by the Government of Japan.') : '') +
+      '</div>';
     body.innerHTML = h;
   }
 
@@ -1699,9 +1703,7 @@
     { id: 'sentiment',  fr: 'Sentiment',  en: 'Sentiment',  short: ['Sent.', 'Sent.'] }
   ];
   var CAT_LBL = {}; CATS.forEach(function(c){ CAT_LBL[c.id] = c; });
-  var PENDING = {
-    JPY: { fr: 'Sources japonaises en cours de branchement : pas encore de score.', en: 'Japanese sources being connected: no score yet.' }
-  };
+  var PENDING = {};
   var C_BASE = '#0a84ff', C_QUOTE = '#bf5af2', C_DIFF = '#ff9f0a', C_TOT = '#ff9f0a';
 
   var data = null, loading = false, loadError = null;   // data = { hist, last, details, names }

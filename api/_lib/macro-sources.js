@@ -7,6 +7,7 @@
 // ════════════════════════════════════════════════════════════════
 
 import { EXT_READERS } from './macro-sources-ext.js';
+import { JP_READERS } from './macro-sources-jp.js';
 
 import { http, num, periodDate, startYear, sortPts, MONTHS, pad, torontoIso } from './macro-util.js';
 export { http, num, periodDate, startYear, sortPts } from './macro-util.js';
@@ -206,4 +207,4 @@ async function abs(list) {
   return out;
 }
 
-export const READERS = { bls, fed, bea, census, eurostat, ons, statcan, abs, ...EXT_READERS };
+export const READERS = { bls, fed, bea, census, eurostat, ons, statcan, abs, ...EXT_READERS, ...JP_READERS };
