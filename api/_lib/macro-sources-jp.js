@@ -139,14 +139,36 @@ const arr = (x) => (Array.isArray(x) ? x : x === undefined || x === null ? [] : 
 // Libellé sans code de poste en tête (« 0001 総合 » → « 総合 »)
 const bare = (n) => norm(String(n || '').replace(/^[0-9A-Za-z]+[\s　_]+(?=\S)/, ''));
 
-/** Code unique d'une classe par libellé exact (erreur si absent ou ambigu) */
-export function classCode(obj, want) {
+/** Codes d'une classe par libellé exact, au niveau le plus haut (erreur si absent).
+ *  Plusieurs codes = libellé ambigu : départagé plus bas par comparaison des valeurs. */
+export function classCodes(obj, want) {
   const hits = arr(obj?.CLASS).filter((c) => bare(c['@name']) === norm(want) || norm(c['@name']) === norm(want));
   if (!hits.length) throw new Error(`« ${want} » introuvable (${obj?.['@id']})`);
   const lvl = Math.min(...hits.map((c) => +(c['@level'] || 1)));
-  const top = hits.filter((c) => +(c['@level'] || 1) === lvl);
-  if (top.length > 1) throw new Error(`« ${want} » ambigu (${obj['@id']} : ${top.map((c) => c['@code']).join(', ')})`);
-  return top[0]['@code'];
+  return hits.filter((c) => +(c['@level'] || 1) === lvl).map((c) => c['@code']).sort();
+}
+export function classCode(obj, want) {
+  const c = classCodes(obj, want);
+  if (c.length > 1) throw new Error(`« ${want} » ambigu (${obj['@id']} : ${c.join(', ')})`);
+  return c[0];
+}
+
+/** Libellé ambigu : accepté seulement si tous les codes donnent les MÊMES valeurs
+ *  sur les 24 derniers mois (même total publié dans deux sections du tableau) ;
+ *  on garde alors le plus petit code. Sinon : erreur, rien n'est écrit. */
+export const SAME_MONTHS = 24;
+export function pickSame(item, byCode) {
+  const codes = Object.keys(byCode).sort();
+  if (codes.length === 1) return { points: byCode[codes[0]], note: null };
+  const ref = byCode[codes[0]];
+  const last = ref.slice(-SAME_MONTHS);
+  if (last.length < SAME_MONTHS) throw new Error(`« ${item} » ambigu (${codes.join(', ')}) : moins de ${SAME_MONTHS} mois pour comparer`);
+  for (const c of codes.slice(1)) {
+    const m = new Map(byCode[c].map((p) => [p.date, p.value]));
+    const diff = last.find((p) => !m.has(p.date) || Math.abs(m.get(p.date) - p.value) > 1e-9);
+    if (diff) throw new Error(`« ${item} » ambigu (${codes.join(', ')}) : valeurs différentes (${diff.date} : ${diff.value} contre ${m.has(diff.date) ? m.get(diff.date) : 'absent'})`);
+  }
+  return { points: ref, note: `« ${item} » : codes ${codes.join(', ')} identiques sur ${SAME_MONTHS} mois, ${codes[0]} retenu` };
 }
 
 /** Métadonnées → codes : onglet « variation sur un an » (sinon indice), zone « 全国 », postes */
@@ -158,16 +180,16 @@ export function cpiCodes(meta, items) {
   if (!tab) { tab = tabs.find((c) => /^指数$/.test(bare(c['@name']))); yoy = false; }
   if (!tab) throw new Error(`onglet « 前年同月比 » ou « 指数 » introuvable (${tabs.map((c) => c['@name']).join(', ')})`);
   const area = classCode(by('area'), '全国');
-  const cat = Object.fromEntries(items.map((it) => [it, classCode(by('cat01'), it)]));
+  const cat = Object.fromEntries(items.map((it) => [it, classCodes(by('cat01'), it)]));
   const updated = meta?.GET_META_INFO?.METADATA_INF?.TABLE_INF?.UPDATED_DATE || null;
   return { tab: tab['@code'], yoy, area, cat, updated };
 }
 
 /** Réponse getStatsData → points par code de poste (mois seulement : AAAA00MMMM) */
-export function cpiPoints(data, cat, yoy) {
+export function cpiPoints(data, codes, yoy) {
   const vals = arr(data?.GET_STATS_DATA?.STATISTICAL_DATA?.DATA_INF?.VALUE);
   const out = {};
-  for (const [item, code] of Object.entries(cat)) {
+  for (const code of codes) {
     const pts = [];
     for (const v of vals) {
       if (v['@cat01'] !== code) continue;
@@ -182,7 +204,7 @@ export function cpiPoints(data, cat, yoy) {
       s = s.map((p) => { const [y, mo] = p.date.split('-'); const prev = by.get(`${+y - 1}-${mo}-01`);
         return prev ? { date: p.date, value: Math.round((p.value / prev - 1) * 100000) / 1000 } : null; }).filter(Boolean);
     }
-    out[item] = s;
+    out[code] = s;
   }
   return out;
 }
@@ -204,14 +226,18 @@ async function estatApi(list, ctx) {
       for (const s of group) if (!fresh.includes(s)) out[s.key] = { unchanged: true, version };
       if (!fresh.length) continue;
       const from = `${startYear(8)}000101`;
+      const allCodes = [...new Set(fresh.flatMap((s) => codes.cat[s.opt.item]))];
       const url = `${API}/getStatsData?appId=${encodeURIComponent(key)}&statsDataId=${sid}&lang=J&metaGetFlg=N&cntGetFlg=N` +
-        `&cdTab=${codes.tab}&cdArea=${codes.area}&cdCat01=${fresh.map((s) => codes.cat[s.opt.item]).join(',')}&cdTimeFrom=${from}&limit=100000`;
+        `&cdTab=${codes.tab}&cdArea=${codes.area}&cdCat01=${allCodes.join(',')}&cdTimeFrom=${from}&limit=100000`;
       const data = await http(url, { timeoutMs: 45000 });
       status(data, 'GET_STATS_DATA');
-      const pts = cpiPoints(data, Object.fromEntries(fresh.map((s) => [s.opt.item, codes.cat[s.opt.item]])), codes.yoy);
+      const pts = cpiPoints(data, allCodes, codes.yoy);
       for (const s of fresh) {
-        try { out[s.key] = { points: checkPoints(pts[s.opt.item] || [], s.opt.bounds, ctx.now || new Date()), version }; }
-        catch (e) { out[s.key] = { error: `e-Stat ${sid} : ${e.message}` }; }
+        try {
+          const { points, note } = pickSame(s.opt.item, Object.fromEntries(codes.cat[s.opt.item].map((c) => [c, pts[c] || []])));
+          if (note) console.log('[macro/estat]', s.key, note);
+          out[s.key] = { points: checkPoints(points, s.opt.bounds, ctx.now || new Date()), version, note };
+        } catch (e) { out[s.key] = { error: `e-Stat ${sid} : ${e.message}` }; }
       }
     } catch (e) {
       // La clé n'apparaît jamais dans les messages
