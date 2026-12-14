@@ -13,12 +13,14 @@
 //     24 h pour la macro par pays) ;
 //   - macro par pays : une source officielle en échec depuis plus de 3 h
 //     (format changé, fichier déplacé, licence modifiée…), même si les
-//     autres sources fonctionnent.
+//     autres sources fonctionnent ;
+//   - macro par pays : série refusée au catalogue (source non autorisée,
+//     ligne refusée par la base) : immédiat, c'est une erreur de configuration.
 //  Une alerte disparaît d'elle-même quand la cause est résolue.
 // ════════════════════════════════════════════════════════════════
 import { supabaseAdmin, getUserFromReq, getSetting } from '../_lib/server.js';
 import { CAL_STATE_KEY, readMeetings, guardAlerts, active } from '../_lib/cb-calendar.js';
-import { SOURCES_STATE_KEY } from '../_lib/macro-jobs.js';
+import { SOURCES_STATE_KEY, CATALOG_STATE } from '../_lib/macro-jobs.js';
 
 const BANK = { USD: ['Fed', 'Fed'], EUR: ['BCE', 'ECB'], GBP: ['BoE', 'BoE'], JPY: ['BoJ', 'BoJ'], CHF: ['BNS', 'SNB'], CAD: ['BoC', 'BoC'], AUD: ['RBA', 'RBA'], NZD: ['RBNZ', 'RBNZ'] };
 const JOBS = {
@@ -109,6 +111,12 @@ export async function buildAlerts(sb, now = new Date()) {
   const ms = (await getSetting(SOURCES_STATE_KEY, null)) || {};
   for (const [src, st] of Object.entries(ms)) {
     if (!st || !st.error || !st.since) continue;
+    if (src === CATALOG_STATE) {
+      alerts.push({ id: `macro:${src}:${st.since}`, level: 'error',
+        fr: `Macro par pays : séries refusées au catalogue, non collectées (${(st.series || []).join(', ')}) : ${String(st.error).slice(0, 160)}`,
+        en: `Macro by country: series rejected by the catalog, not collected (${(st.series || []).join(', ')}): ${String(st.error).slice(0, 160)}` });
+      continue;
+    }
     if (now - Date.parse(st.since) < MACRO_GRACE_H * 3600000) continue;
     const name = MACRO_SRC[src] || src;
     const series = (st.series || []).join(', ');

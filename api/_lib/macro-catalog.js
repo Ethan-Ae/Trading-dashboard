@@ -35,6 +35,22 @@ const BFS = (order, sheet, match, extra = {}) => ({ source: 'bfs', code: `${orde
 const NZ = (release, file, code, extra = {}) => ({ source: 'statsnz', code: `${release}:${code}${extra.calc ? ':' + extra.calc : ''}`,
   opt: { release, file, code, ...extra } });
 
+// Sources acceptées par la base : copie EXACTE de la contrainte
+// macro_series_source_check (migration 008). À modifier ENSEMBLE : une source
+// absente d'ici est refusée au démarrage du cron, pour cette série seulement.
+export const ALLOWED_SOURCES = [
+  'dbnomics', 'fred',
+  'bls', 'bea', 'census', 'fed',
+  'eurostat', 'ecfin',
+  'ons',
+  'estat', 'esri', 'meti', 'boj', 'cao',
+  'bfs', 'seco',
+  'statcan',
+  'abs',
+  'statsnz', 'rbnz',
+  'oecd',
+];
+
 // e-Stat (Japon) : API (IPC, clé ESTAT_APP_ID) ou fichier Excel mis à jour sur place (statInfId)
 const ESTAT_CPI = (item, bounds) => ({ source: 'estat', code: `0004052037:${item}`, opt: { statsDataId: '0004052037', item, bounds } });
 const ESTAT_FILE = (id, tag, opt) => ({ source: 'estat', code: `${id}:${tag}`, opt: { id, ...opt } });

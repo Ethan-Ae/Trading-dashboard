@@ -7,8 +7,11 @@
 //      macro_observations QUE les points nouveaux ou révisés (upsert).
 //  Si une source ne répond pas : rien n'est écrit pour elle, la page garde
 //  les dernières données ; l'erreur remonte dans data_fetch_log.
+//  Catalogue : source hors liste autorisée ou devise refusée par la base →
+//  erreur pour ces séries seulement (non collectées ce passage, données
+//  conservées) ; les autres devises passent normalement.
 // ════════════════════════════════════════════════════════════════
-import { SERIES, RETIRED, sourceCode } from './macro-catalog.js';
+import { SERIES, RETIRED, ALLOWED_SOURCES, sourceCode } from './macro-catalog.js';
 import { READERS, startYear } from './macro-sources.js';
 
 const KEEP_YEARS = 6;           // historique conservé à l'affichage (+ l'année en cours)
@@ -50,17 +53,31 @@ export function transformPoints(points, transform, freq) {
 }
 
 // ─── 1. Séries du catalogue → macro_series ───────────────────────────────
-async function syncSeries(sb) {
-  const rows = SERIES.map((s, i) => ({
+export const CATALOG_STATE = '_catalogue';   // entrée de macro_sources_state pour les erreurs de catalogue
+
+async function syncSeries(sb, series = SERIES) {
+  const rejected = {};   // series_key → message (série ni enregistrée ni collectée ce passage)
+  const ok = [];
+  for (const s of series) {
+    if (!ALLOWED_SOURCES.includes(s.source)) {
+      rejected[s.key] = `source « ${s.source} » non autorisée par macro_series_source_check (migration 008)`;
+    } else ok.push(s);
+  }
+  const rows = ok.map((s) => ({
     currency: s.currency, category: s.category, name: s.fr, name_en: s.en,
     source: s.source, source_code: sourceCode(s), frequency: s.freq,
     higher_is_better: s.good !== -1, good: s.good, unit: s.unit, transform: s.transform,
-    source_url: s.url, citation: s.cite, sort_order: i, active: true, series_key: s.key,
+    source_url: s.url, citation: s.cite, sort_order: series.indexOf(s), active: true, series_key: s.key,
   }));
   // Clé stable = series_key (index unique de la migration 008) : un changement
   // de code source met la ligne à jour au lieu d'en créer une seconde.
-  const { error } = await sb.from('macro_series').upsert(rows, { onConflict: 'series_key' });
-  if (error) throw new Error('macro_series : ' + error.message);
+  // Un envoi par devise : une ligne refusée ne bloque que sa devise.
+  const byCur = {};
+  for (const r of rows) (byCur[r.currency] ||= []).push(r);
+  for (const [cur, list] of Object.entries(byCur)) {
+    const { error } = await sb.from('macro_series').upsert(list, { onConflict: 'series_key' });
+    if (error) list.forEach((r) => { rejected[r.series_key] = `macro_series (${cur}) refusée par la base : ${error.message}`; });
+  }
   // Séries retirées : seulement le drapeau « active » (observations conservées)
   if (RETIRED.length) {
     const { error: eR } = await sb.from('macro_series').update({ active: false }).in('series_key', RETIRED).neq('active', false);
@@ -68,7 +85,7 @@ async function syncSeries(sb) {
   }
   const { data, error: e2 } = await sb.from('macro_series').select('id, series_key, source_version').not('series_key', 'is', null);
   if (e2) throw new Error('macro_series (lecture) : ' + e2.message);
-  return Object.fromEntries((data || []).map((r) => [r.series_key, r]));
+  return { meta: Object.fromEntries((data || []).map((r) => [r.series_key, r])), rejected };
 }
 
 async function existingObs(sb, seriesId) {
@@ -92,10 +109,16 @@ function blsAllowed(now, force) {
 }
 
 // ─── Collecte complète ───────────────────────────────────────────────────
-export async function runMacro({ sb, only = null, force = false, now = new Date() }) {
+export async function runMacro({ sb, only = null, force = false, now = new Date(), ...opts }) {
   const result = { series: 0, written: 0, unchanged: 0, skipped: [], errors: [], latest: {}, failed: {} };
-  const meta = await syncSeries(sb);
-  const list = SERIES.filter((s) => !only || only.includes(s.currency) || only.includes(s.key));
+  const { meta, rejected } = await syncSeries(sb, opts.series || SERIES);
+  result.catalog = {};
+  const list = (opts.series || SERIES).filter((s) => !only || only.includes(s.currency) || only.includes(s.key))
+    .filter((s) => {
+      if (!rejected[s.key]) return true;
+      result.errors.push(`${s.key} : ${rejected[s.key]}`); result.failed[s.key] = rejected[s.key]; result.catalog[s.key] = rejected[s.key];
+      return false;
+    });
   const minDate = `${startYear(KEEP_YEARS)}-01-01`;
   const nowIso = now.toISOString();
 
@@ -195,5 +218,11 @@ async function saveSourceState(sb, list, result, bySource, nowIso) {
       state[src] = { error: null, series: [], since: null, ok_at: nowIso };
     }
   }
+  // Erreurs de catalogue : entrée dédiée, effacée dès un passage sans erreur
+  const cat = Object.keys(result.catalog || {});
+  const prevCat = state[CATALOG_STATE] || {};
+  state[CATALOG_STATE] = cat.length
+    ? { error: String(result.catalog[cat[0]]).slice(0, 300), series: cat, since: prevCat.error ? prevCat.since : nowIso, ok_at: prevCat.ok_at || null }
+    : { error: null, series: [], since: null, ok_at: nowIso };
   await sb.from('app_settings').upsert({ key: SOURCES_STATE_KEY, value: state, updated_at: nowIso }, { onConflict: 'key' });
 }
