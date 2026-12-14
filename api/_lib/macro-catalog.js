@@ -37,7 +37,7 @@ const NZ = (release, file, code, extra = {}) => ({ source: 'statsnz', code: `${r
 
 // e-Stat (Japon) : API (IPC, clé ESTAT_APP_ID) ou fichier Excel mis à jour sur place (statInfId)
 const ESTAT_CPI = (item, bounds) => ({ source: 'estat', code: `0004052037:${item}`, opt: { statsDataId: '0004052037', item, bounds } });
-const ESTAT_FILE = (id, tag, opt) => ({ source: 'estatfile', code: `${id}:${tag}`, opt: { id, ...opt } });
+const ESTAT_FILE = (id, tag, opt) => ({ source: 'estat', code: `${id}:${tag}`, opt: { id, ...opt } });
 
 export const SERIES = [
   // ─── USD ──────────────────────────────────────────────────────────────

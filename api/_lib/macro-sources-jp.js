@@ -9,9 +9,10 @@
 //  avec citation de la source. L'API impose en plus une mention de crédit
 //  (art. 7 des conditions de l'API) : affichée sous le bloc JPY (terminal.js).
 //
-//  estat     : API e-Stat (clé ESTAT_APP_ID, production seulement) — IPC.
-//  estatfile : fichiers Excel publiés sur e-Stat, mis à jour sur place
-//              (identifiant statInfId stable) — enquête emploi, METI.
+//  Source unique « estat » en base (valeurs permises par la migration 008) :
+//   - séries avec opt.statsDataId → API e-Stat (clé ESTAT_APP_ID, prod) — IPC ;
+//   - séries avec opt.id (statInfId) → fichiers Excel publiés sur e-Stat,
+//     mis à jour sur place — enquête emploi, METI.
 //  Garde-fous : libellé de ligne / poste trouvé EXACTEMENT, dernier point de
 //  moins de 6 mois, valeurs récentes dans des bornes plausibles ; sinon
 //  erreur (rien n'est écrit, la page garde les dernières données).
@@ -186,7 +187,7 @@ export function cpiPoints(data, cat, yoy) {
   return out;
 }
 
-async function estat(list, ctx) {
+async function estatApi(list, ctx) {
   const out = {};
   const key = process.env.ESTAT_APP_ID;
   if (!key) { list.forEach((s) => { out[s.key] = { skipped: 'clé ESTAT_APP_ID absente' }; }); return out; }
@@ -221,4 +222,10 @@ async function estat(list, ctx) {
   return out;
 }
 
-export const JP_READERS = { estat, estatfile };
+async function estat(list, ctx) {
+  const api = list.filter((s) => s.opt.statsDataId), files = list.filter((s) => !s.opt.statsDataId);
+  const [a, f] = await Promise.all([api.length ? estatApi(api, ctx) : {}, files.length ? estatfile(files, ctx) : {}]);
+  return { ...a, ...f };
+}
+
+export const JP_READERS = { estat };
