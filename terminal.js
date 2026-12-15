@@ -172,6 +172,7 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    if(window.adminAlertsRender) window.adminAlertsRender();   // bandeau admin : Marchés seulement
   }
 
   function navButtonFor(page){
@@ -2480,7 +2481,9 @@
     var d = readDismissed();
     var el = bar();
     if(el){
-      var shown = isAdmin ? alerts.filter(function(a){ return !d[a.id]; }) : [];
+      // Bandeau réservé à l'admin, et uniquement dans l'espace Marchés
+      var inMarkets = document.body && document.body.getAttribute('data-space') === 'markets';
+      var shown = (isAdmin && inMarkets) ? alerts.filter(function(a){ return !d[a.id]; }) : [];
       el.innerHTML = shown.map(function(a){ return line(a, true, false); }).join('');
       el.style.display = shown.length ? '' : 'none';
     }

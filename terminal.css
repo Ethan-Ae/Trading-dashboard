@@ -242,6 +242,7 @@ body[data-space="markets"] .topbar-right > .btn-add { display: none !important; 
 /* ═══ Alertes admin : bandeau discret + liste (Modifier) ═══ */
 .admin-alerts { display: flex; flex-direction: column; gap: 6px; max-width: 1320px; margin: 0 auto; padding: 14px 24px 0; }
 @media (max-width: 640px) { .admin-alerts { padding: 10px 12px 0; } }
+body:not([data-space="markets"]) #admin-alerts-bar { display: none !important; }
 .admin-alert {
   display: flex; align-items: flex-start; gap: 8px; font-size: .76rem; line-height: 1.45; color: var(--text2);
   background: var(--bg1); border: 1px solid var(--sep); border-left: 3px solid var(--text3);
