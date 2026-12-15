@@ -4,13 +4,13 @@
     {
       "name": "Python static server",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "5173"],
+      "runtimeArgs": ["-m", "http.server", "5173", "--directory", "/Users/ethan/Projects/Trading-dashboard"],
       "port": 5173
     },
     {
       "name": "npx serve",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["--yes", "serve", "-l", "3000", "."],
+      "runtimeArgs": ["--yes", "serve", "-l", "3000", "/Users/ethan/Projects/Trading-dashboard"],
       "port": 3000
     }
   ]
