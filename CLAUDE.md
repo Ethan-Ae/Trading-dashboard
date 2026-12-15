@@ -1,5 +1,29 @@
 # OneRtrade — Consignes pour Claude
 
+## 🛑 RÈGLE N°1 — AUCUN TRADE NI CAPTURE NE DOIT JAMAIS ÊTRE PERDU
+
+- Aucun trade et aucune capture d'écran ne doit jamais être perdu, quelle que soit
+  la modification demandée.
+- **Migrations additives uniquement** : ajouter des tables, colonnes ou index ;
+  jamais de `DROP`, `TRUNCATE`, `DELETE`, ni d'`ALTER` qui supprime, renomme ou
+  réécrit des données existantes.
+- **Requête de contrôle avant ET après** chaque migration ou opération touchant aux
+  données, et comparer les deux résultats (ils doivent être identiques) :
+  nombre de trades et volume total des captures (`octet_length`).
+- **Référence actuelle : 763 trades / 319414683 octets** (`octet_length`). Si un
+  contrôle donne moins, s'arrêter immédiatement et prévenir l'utilisateur.
+
+## 📋 Plan validé avant de coder
+
+- Toujours présenter un plan (fichiers touchés, migration éventuelle, comportement)
+  et **attendre l'OK explicite de l'utilisateur avant d'écrire du code**.
+
+## 📁 Dossier de travail
+
+- Travailler **uniquement dans `~/Projects/Trading-dashboard`**, **jamais** dans le
+  dossier OneDrive (`~/Library/CloudStorage/OneDrive-Personnel/OneRtrade/OneRtrade`),
+  ni pour lire, ni pour modifier, ni pour committer.
+
 ## ⚠️ RÈGLE ABSOLUE — NE JAMAIS SUPPRIMER LES DONNÉES DES UTILISATEURS
 
 Quand on me demande de **modifier** quoi que ce soit, je ne dois **JAMAIS** supprimer,
