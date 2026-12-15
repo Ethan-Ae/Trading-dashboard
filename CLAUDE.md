@@ -7,11 +7,15 @@
 - **Migrations additives uniquement** : ajouter des tables, colonnes ou index ;
   jamais de `DROP`, `TRUNCATE`, `DELETE`, ni d'`ALTER` qui supprime, renomme ou
   réécrit des données existantes.
-- **Requête de contrôle avant ET après** chaque migration ou opération touchant aux
-  données, et comparer les deux résultats (ils doivent être identiques) :
-  nombre de trades et volume total des captures (`octet_length`).
-- **Référence actuelle : 763 trades / 319414683 octets** (`octet_length`). Si un
-  contrôle donne moins, s'arrêter immédiatement et prévenir l'utilisateur.
+- **La référence n'est pas un chiffre fixe : elle se mesure à chaque fois.**
+  - **Avant** chaque migration ou opération touchant aux données : mesurer le nombre
+    de trades et le volume total des captures (`octet_length`), et noter ces valeurs.
+  - **Après** : refaire exactement la même mesure. Les valeurs doivent être
+    **identiques** à celles mesurées juste avant.
+  - Si elles diffèrent : **s'arrêter immédiatement et prévenir l'utilisateur**,
+    sans rien tenter d'autre.
+- Repère daté, à titre indicatif uniquement (ce n'est **pas** un seuil) :
+  763 trades / 319414683 octets (`octet_length`) au 15.12.2026.
 
 ## 📋 Plan validé avant de coder
 
