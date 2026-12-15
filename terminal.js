@@ -17,7 +17,7 @@
       icon: '<path d="M3 14l4-5 3 3 3-4 4 3"/>' },
     { id: 'mk-cb',       fr: 'Banques centrales', en: 'Central banks',
       icon: '<path d="M3 8l7-4 7 4M4 8v7M8 8v7M12 8v7M16 8v7M3 16h14"/>' },
-    { id: 'mk-cot',      fr: 'COT',               en: 'COT',
+    { id: 'mk-cot',      fr: 'Positionnement',    en: 'Positioning',
       icon: '<path d="M4 16V9M8 16V5M12 16v-5M16 16V7"/>' },
     { id: 'mk-country',  fr: 'Macro par pays',    en: 'Macro by country',
       icon: '<circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c2.2 2.2 2.2 12.8 0 15M10 2.5c-2.2 2.2-2.2 12.8 0 15"/>' },
@@ -99,7 +99,9 @@
             '<div class="mk-fresh" data-fresh-job="cot"></div><div class="mk-sub" id="cot-updated"></div></div>' +
             '<button type="button" class="btn-ghost cb-edit-btn" id="cot-admin-btn" style="display:none" data-fr="⚙️ Admin" data-en="⚙️ Admin"></button>' +
           '</div>' +
-          '<div id="cot-body"></div>';
+          '<div class="pos-sec-h" data-fr="Institutionnels — COT (CFTC)" data-en="Institutional — COT (CFTC)"></div>' +
+          '<div id="cot-body"></div>' +
+          '<div id="pos-sent"></div>';
       } else if(p.id === 'mk-macro'){
         page.innerHTML =
           '<div class="mk-head mk-head-row">' +
@@ -856,6 +858,11 @@
 //  Écriture : uniquement /api/cron/cot (serveur : cron Vercel ou compte admin).
 //  Indice COT = position du net dans sa fourchette des 3 dernières années
 //  (glissantes, à la date de chaque rapport) : 0 = plus bas, 100 = plus haut.
+//  Page « Positionnement » : COT (institutionnels) + sentiment retail
+//  (widget officiel Dukascopy SWFX). Le widget n'est chargé que pour un compte
+//  autorisé par le serveur (admin, ou tous si app_settings.dukascopy_public),
+//  et seulement quand la page est affichée : sinon aucune requête Dukascopy.
+//  Ce n'est PAS une donnée du score « Dynamique macro ».
 // ═════════════════════════════════════════════════════════════════════════════
 (function(){
   'use strict';
@@ -884,6 +891,9 @@
   var data = null, loadError = null, loading = false, hasTff = true;
   var isAdmin = false, adminCheckedFor = null, lastLog = null;
   var selected = null, hidden = {}, charts = [];
+  var DUKA_SRC = 'https://widgets.dukascopy.com/embed/embed.js';
+  var DUKA_PAGE = 'https://www.dukascopy.com/swiss/english/marketwatch/sentiment/';
+  var sentAllowed = false, sentPublic = false;   // décidés par le serveur (GET API_ADMIN)
 
   // ── Utilitaires ────────────────────────────────────────────────────────────
   function lbl(fr, en){ return (typeof L === 'function') ? L(fr, en) : fr; }
@@ -937,6 +947,7 @@
     if(!body) return;
     var adminBtn = document.getElementById('cot-admin-btn');
     if(adminBtn) adminBtn.style.display = isAdmin ? '' : 'none';
+    renderSent();
     var upd = document.getElementById('cot-updated');
 
     if(!getUser()){ destroyCharts(); body.innerHTML = '<div class="cb-state">' + lbl('Connecte-toi pour voir les données.', 'Log in to see the data.') + '</div>'; if(upd) upd.textContent = ''; return; }
@@ -1148,9 +1159,52 @@
     if(!u){ isAdmin = false; adminCheckedFor = null; render(); return; }
     if(adminCheckedFor === u.id) return;
     adminCheckedFor = u.id;
-    try { var d = await authedFetch(API_ADMIN); isAdmin = !!d.admin; }
-    catch(e){ isAdmin = false; adminCheckedFor = null; }
+    try { var d = await authedFetch(API_ADMIN); isAdmin = !!d.admin; sentAllowed = !!d.sentiment; sentPublic = !!d.sentimentPublic; }
+    catch(e){ isAdmin = false; adminCheckedFor = null; sentAllowed = false; sentPublic = false; }
     render();
+  }
+
+  // ── Sentiment retail (widget officiel Dukascopy SWFX) ──────────────────────
+  // Script officiel + config d'origine, attribution conservée. Jamais monté
+  // pour un visiteur, un client non autorisé, ou tant que la page est masquée.
+  function isEn(){ return lbl('fr', 'en') === 'en'; }
+  function pageActive(){ var p = document.getElementById('page-mk-cot'); return !!(p && p.classList.contains('active')); }
+  function unmountSent(){
+    var host = document.getElementById('pos-sent');
+    if(host){ host.innerHTML = ''; host.removeAttribute('data-duka'); }
+  }
+  function renderSent(){
+    var host = document.getElementById('pos-sent');
+    if(!host) return;
+    if(!getUser() || !sentAllowed){ unmountSent(); return; }
+    if(!pageActive()) return;
+    var lang = isEn() ? 'en' : 'fr';
+    if(!host.querySelector('#pos-sent-w')){
+      host.innerHTML = '<div class="pos-sec-h pos-sec-sent"><span id="pos-sent-title"></span><span id="pos-sent-badge"></span></div>' +
+        '<div class="mk-sub pos-sent-sub" id="pos-sent-sub"></div><div class="pos-sent-w" id="pos-sent-w"></div>' +
+        '<div class="cb-source" id="pos-sent-src"></div>';
+    }
+    document.getElementById('pos-sent-title').textContent = lbl('Particuliers — sentiment retail', 'Retail — sentiment');
+    document.getElementById('pos-sent-badge').innerHTML = (isAdmin && !sentPublic)
+      ? '<span class="pos-badge">' + lbl('visible uniquement par toi', 'visible to you only') + '</span>' : '';
+    document.getElementById('pos-sent-sub').textContent = lbl(
+      'Part des positions acheteuses et vendeuses sur le marché suisse SWFX (Dukascopy). Souvent lu à contre-courant : une foule très acheteuse est un signal baissier.',
+      'Share of long and short positions on the Swiss SWFX marketplace (Dukascopy). Often read as a contrarian signal: a crowd that is heavily long is a bearish sign.');
+    document.getElementById('pos-sent-src').innerHTML = lbl('Données : ', 'Data: ') +
+      '<a href="' + DUKA_PAGE + '" target="_blank" rel="noopener nofollow">Dukascopy SWFX Sentiment Index</a> · ' +
+      '<a href="#" onclick="openTvPrivacy(event)">' + lbl('Confidentialité', 'Privacy') + '</a>';
+    var w = document.getElementById('pos-sent-w');
+    if(host.getAttribute('data-duka') === lang) return;   // déjà chargé dans cette langue
+    host.setAttribute('data-duka', lang);
+    w.innerHTML = '';
+    var sc = document.createElement('script');
+    sc.async = true;
+    sc.src = DUKA_SRC;
+    // Hauteur fixe : le redimensionnement automatique (postMessage) n'arrive pas
+    // depuis le cadre → sans elle l'iframe reste à 150 px. Le widget défile en interne.
+    sc.text = JSON.stringify({ type: 'sentiment', theme: 'dark', border: false, lang: lang, width: '100%', height: '620px',
+      params: { modeSelector: true, mode: 'current' } });
+    w.appendChild(sc);
   }
 
   function onShow(){
@@ -1208,12 +1262,39 @@
           lbl('CFTC (Legacy + TFF, 6 ans) chaque samedi à 08:00 UTC', 'CFTC (Legacy + TFF, 6 years) every Saturday at 08:00 UTC') + '</div>' +
         '<div class="cb-auto-row"><button type="button" class="btn-ghost" id="cot-run-btn">↻ COT</button><span class="cb-form-msg" id="cot-job-msg"></span></div>' +
         '<div class="cb-form-head">' + lbl('Dernière collecte', 'Last collection') + '</div><div id="cot-log">' + logHtml() + '</div>' +
+        '<div class="cb-form-head cb-alerts-head"><b>' + lbl('Sentiment retail (Dukascopy)', 'Retail sentiment (Dukascopy)') + '</b></div>' +
+        '<label class="cb-check"><input type="checkbox" id="pos-duka-public"' + (sentPublic ? ' checked' : '') + '> ' +
+          lbl('Widget Dukascopy visible par les clients', 'Dukascopy widget visible to customers') +
+          ' <span class="cb-muted">' + lbl('(à activer seulement après accord écrit de Dukascopy)', '(enable only after written agreement from Dukascopy)') + '</span></label>' +
+        '<div class="cb-form-msg" id="pos-duka-msg"></div>' +
       '</div>';
     ov.querySelector('#cot-run-btn').addEventListener('click', function(e){ runJob(e.currentTarget); });
+    ov.querySelector('#pos-duka-public').addEventListener('change', function(e){ setSentPublic(e.target); });
     ov.classList.add('open');
     loadLog();
   }
   function closeAdmin(){ var ov = document.getElementById('cotAdminModal'); if(ov) ov.classList.remove('open'); }
+
+  async function setSentPublic(cb){
+    var msg = document.getElementById('pos-duka-msg');
+    var want = cb.checked;
+    if(want && !confirm(lbl('Ouvrir le sentiment retail Dukascopy à TOUS les clients ?\n\nÀ faire seulement si tu as un accord écrit de Dukascopy.', 'Open Dukascopy retail sentiment to ALL customers?\n\nOnly do this if you have a written agreement from Dukascopy.'))){ cb.checked = false; return; }
+    cb.disabled = true; msg.className = 'cb-form-msg'; msg.textContent = lbl('Enregistrement…', 'Saving…');
+    try {
+      var token = await accessToken();
+      if(!token) throw new Error(lbl('Session expirée — reconnecte-toi.', 'Session expired — please log in again.'));
+      var res = await fetch(API_ADMIN, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ dukascopy_public: want }) });
+      var d = await res.json().catch(function(){ return {}; });
+      if(!res.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + res.status));
+      sentPublic = !!d.sentimentPublic;
+      msg.className = 'cb-form-msg ok';
+      msg.textContent = sentPublic ? lbl('✓ Visible par les clients', '✓ Visible to customers') : lbl('✓ Visible uniquement par toi', '✓ Visible to you only');
+      render();
+    } catch(e){
+      cb.checked = !want;
+      msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);
+    } finally { cb.disabled = false; }
+  }
 
   async function runJob(btn){
     var msg = document.getElementById('cot-job-msg');
@@ -1251,7 +1332,7 @@
     var client = getSb();
     if(client) client.auth.onAuthStateChange(function(event){
       setTimeout(function(){
-        if(event === 'SIGNED_OUT'){ data = null; isAdmin = false; adminCheckedFor = null; selected = null; lastLog = null; render(); return; }
+        if(event === 'SIGNED_OUT'){ data = null; isAdmin = false; adminCheckedFor = null; selected = null; lastLog = null; sentAllowed = false; sentPublic = false; unmountSent(); render(); return; }
         if(event === 'TOKEN_REFRESHED') return;
         if(typeof currentPage !== 'undefined' && currentPage === 'mk-cot') onShow();
       }, 0);
@@ -2851,19 +2932,22 @@
     });
   } catch(e){}
 
-  // ── Confidentialité : widgets TradingView (lien dans les pieds de page) ───
+  // ── Confidentialité : widgets tiers TradingView + Dukascopy (pieds de page) ─
   function privacyHtml(){
     var fr = !isEn(), base = fr ? 'https://fr.tradingview.com/' : 'https://www.tradingview.com/';
     var link = function(path, txt){ return '<a href="' + base + path + '" target="_blank" rel="noopener noreferrer">' + txt + '</a>'; };
+    var dlink = function(path, txt){ return '<a href="https://www.dukascopy.com/swiss/english/legal-pages/' + path + '" target="_blank" rel="noopener noreferrer">' + txt + '</a>'; };
     return fr
       ? '<p>Les pages <b>Vue d’ensemble</b> et <b>Calendrier</b> de l’espace Marchés affichent des widgets fournis par <b>TradingView, Inc.</b> (bandeau de cotations, carte de chaleur du forex, calendrier économique).</p>' +
         '<p>Ces widgets sont des cadres chargés directement depuis les serveurs de TradingView. Quand ils s’affichent, ton navigateur se connecte à TradingView, qui reçoit les informations techniques habituelles (adresse IP, type de navigateur, page d’origine) et <b>peut déposer ou lire ses propres cookies, y compris des cookies tiers</b>.</p>' +
         '<p>Les widgets ne se chargent que lorsque tu ouvres ces pages. OneRtrade ne transmet à TradingView aucune donnée de ton compte ni de ton journal de trading : seuls la liste des instruments affichés et la langue sont envoyés.</p>' +
-        '<p>Ces données sont traitées par TradingView selon sa ' + link('privacy-policy/', 'politique de confidentialité') + ' et sa ' + link('cookies-policy/', 'politique en matière de cookies') + '. Tu peux bloquer les cookies tiers dans les réglages de ton navigateur ; les widgets peuvent alors ne pas s’afficher correctement.</p>'
+        '<p>Ces données sont traitées par TradingView selon sa ' + link('privacy-policy/', 'politique de confidentialité') + ' et sa ' + link('cookies-policy/', 'politique en matière de cookies') + '. Tu peux bloquer les cookies tiers dans les réglages de ton navigateur ; les widgets peuvent alors ne pas s’afficher correctement.</p>' +
+        '<p>Lorsqu’il est activé pour ton compte, la page <b>Positionnement</b> affiche aussi le widget « SWFX Sentiment Index » fourni par <b>Dukascopy Bank SA</b> (Suisse). C’est un cadre chargé directement depuis widgets.dukascopy.com, uniquement quand tu ouvres cette page : Dukascopy reçoit les mêmes informations techniques (adresse IP, type de navigateur, page d’origine) et <b>peut déposer ou lire ses propres cookies, y compris des cookies tiers</b>. OneRtrade ne lui transmet aucune donnée de ton compte ni de ton journal : seuls la langue et le thème d’affichage sont envoyés. Voir les ' + dlink('terms-of-use/', 'conditions d’utilisation') + ' et la ' + dlink('cookie-policy/', 'politique en matière de cookies') + ' de Dukascopy.</p>'
       : '<p>The <b>Overview</b> and <b>Calendar</b> pages of the Markets space display widgets provided by <b>TradingView, Inc.</b> (ticker tape, forex heat map, economic calendar).</p>' +
         '<p>These widgets are frames loaded directly from TradingView’s servers. When they are displayed, your browser connects to TradingView, which receives the usual technical information (IP address, browser type, referring page) and <b>may set or read its own cookies, including third-party cookies</b>.</p>' +
         '<p>The widgets only load when you open those pages. OneRtrade does not send TradingView any data from your account or your trading journal: only the list of displayed instruments and the language are sent.</p>' +
-        '<p>This data is processed by TradingView under its ' + link('privacy-policy/', 'privacy policy') + ' and ' + link('cookies-policy/', 'cookie policy') + '. You can block third-party cookies in your browser settings; the widgets may then not display correctly.</p>';
+        '<p>This data is processed by TradingView under its ' + link('privacy-policy/', 'privacy policy') + ' and ' + link('cookies-policy/', 'cookie policy') + '. You can block third-party cookies in your browser settings; the widgets may then not display correctly.</p>' +
+        '<p>When it is enabled for your account, the <b>Positioning</b> page also displays the “SWFX Sentiment Index” widget provided by <b>Dukascopy Bank SA</b> (Switzerland). It is a frame loaded directly from widgets.dukascopy.com, only when you open that page: Dukascopy receives the same technical information (IP address, browser type, referring page) and <b>may set or read its own cookies, including third-party cookies</b>. OneRtrade does not send it any data from your account or your journal: only the display language and theme are sent. See Dukascopy’s ' + dlink('terms-of-use/', 'terms of use') + ' and ' + dlink('cookie-policy/', 'cookie policy') + '.</p>';
   }
   function openPrivacy(){
     var ov = document.getElementById('tvPrivacyModal');
@@ -2877,13 +2961,13 @@
       document.addEventListener('keydown', function(e){ if(e.key === 'Escape') ov.classList.remove('open'); });
       document.body.appendChild(ov);
     }
-    document.getElementById('tvp-title').textContent = lbl('Confidentialité — widgets TradingView', 'Privacy — TradingView widgets');
+    document.getElementById('tvp-title').textContent = lbl('Confidentialité — widgets tiers', 'Privacy — third-party widgets');
     document.getElementById('tvp-body').innerHTML = privacyHtml();
     document.getElementById('tvp-close').textContent = lbl('Fermer', 'Close');
     ov.classList.add('open');
   }
   function footerLinks(){
-    document.querySelectorAll('[data-tvp-link]').forEach(function(a){ a.textContent = lbl('Confidentialité · widgets TradingView', 'Privacy · TradingView widgets'); });
+    document.querySelectorAll('[data-tvp-link]').forEach(function(a){ a.textContent = lbl('Confidentialité · widgets tiers', 'Privacy · third-party widgets'); });
   }
   footerLinks();
   try { new MutationObserver(footerLinks).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); } catch(e){}

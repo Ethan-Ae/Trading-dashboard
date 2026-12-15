@@ -459,3 +459,12 @@ body:not(.md-allowed) .topbar .nav-pill[data-mk-page="mk-macro"] { display: none
 .tvp-body b { color: var(--text); }
 .tvp-body a { color: var(--orange); }
 .ov-fresh-i:has(.mk-fresh:empty) { display: none; }
+
+/* Positionnement : COT (institutionnels) + sentiment retail (Dukascopy) */
+.pos-sec-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .78rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text2); margin: 4px 0 10px; }
+.pos-sec-sent { margin-top: 28px; }
+.pos-sent-sub { margin: -4px 0 10px; }
+.pos-badge { font-size: .68rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--orange); border: 1px solid var(--orange); border-radius: 999px; padding: 1px 8px; }
+.pos-sent-w { min-height: 120px; }
+.pos-sent-w iframe { width: 100%; max-width: 100%; }
+.cb-source a { color: var(--text2); }

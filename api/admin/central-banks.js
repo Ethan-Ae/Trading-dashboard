@@ -2,8 +2,16 @@
 //  /api/admin/central-banks
 //
 //  GET  (Authorization: Bearer <access_token>)
-//       → { admin: true|false }  — sert à afficher le bouton « Modifier »
+//       → client : { admin: false, sentiment }
+//         admin  : { admin: true, sentiment: true, sentimentPublic, sources }
+//       admin : sert à afficher le bouton « Modifier »
 //       (admin : + sources, l'état de chaque source lors de la dernière collecte)
+//       sentiment : le compte peut-il voir le widget Dukascopy (page
+//       Positionnement) — admin, OU tout compte si app_settings.dukascopy_public
+//       vaut true (à activer seulement après accord écrit de Dukascopy)
+//  POST (admin) Body : { dukascopy_public: true|false }
+//       → ouvre / ferme le sentiment retail Dukascopy aux clients
+//       (seule autre écriture de ce point d'entrée : app_settings.dukascopy_public)
 //  POST (Authorization: Bearer <access_token>)
 //       Body : { currency, rate, last_change_bps, last_change_date,
 //                next_meeting, bias, manual_override }
@@ -15,11 +23,16 @@
 //   3) L'écriture se fait avec la service_role key (variable d'env Vercel
 //      SUPABASE_SERVICE_ROLE_KEY, jamais envoyée au navigateur).
 //   4) N'écrit QUE dans la table central_banks, uniquement pour les 8
-//      devises connues, avec validation de chaque champ.
+//      devises connues, avec validation de chaque champ — et, sur demande
+//      explicite de l'admin, le seul réglage app_settings.dukascopy_public.
 // ════════════════════════════════════════════════════════════════
 
 import { supabaseAdmin, getUserFromReq, getSetting } from '../_lib/server.js';
 import { SOURCES_KEY } from '../_lib/cb-jobs.js';
+
+// Sentiment retail Dukascopy (page Positionnement) : réservé à l'admin tant
+// que ce réglage ne vaut pas true (pas de ligne = false)
+const DUKA_KEY = 'dukascopy_public';
 
 // Devises autorisées → nom de la banque enregistré
 const BANKS = {
@@ -58,15 +71,28 @@ export default async function handler(req, res) {
     const auth = await getUserFromReq(req);
     if (auth.error) return res.status(auth.status).json({ error: auth.error });
 
-    // GET : indique seulement si le compte connecté est admin
+    // GET : indique si le compte connecté est admin (+ accès au widget Dukascopy)
     if (req.method === 'GET') {
-      if (!auth.isAdmin) return res.status(200).json({ admin: false });
-      return res.status(200).json({ admin: true, sources: (await getSetting(SOURCES_KEY, {})) || {} });
+      const sentimentPublic = (await getSetting(DUKA_KEY, false)) === true;
+      if (!auth.isAdmin) return res.status(200).json({ admin: false, sentiment: sentimentPublic });
+      return res.status(200).json({ admin: true, sentiment: true, sentimentPublic, sources: (await getSetting(SOURCES_KEY, {})) || {} });
     }
 
     if (!auth.isAdmin) return res.status(403).json({ error: 'Accès refusé' });
 
     const body = req.body || {};
+
+    // Réglage d'ouverture du sentiment retail Dukascopy aux clients
+    if (Object.prototype.hasOwnProperty.call(body, DUKA_KEY)) {
+      const pub = body[DUKA_KEY];
+      if (typeof pub !== 'boolean') return res.status(400).json({ error: `${DUKA_KEY} (booléen) requis` });
+      const { error } = await supabaseAdmin.from('app_settings')
+        .upsert({ key: DUKA_KEY, value: pub, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+      if (error) return res.status(500).json({ error: 'Écriture impossible', details: error.message });
+      console.log('[central-banks]', DUKA_KEY, '=', pub, 'par', auth.user.id);
+      return res.status(200).json({ ok: true, sentimentPublic: pub });
+    }
+
     const currency = String(body.currency || '').toUpperCase();
     if (!BANKS[currency]) return res.status(400).json({ error: 'Devise inconnue' });
 
