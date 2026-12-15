@@ -1358,8 +1358,8 @@ body.no-scroll { overflow: hidden; }
 <!-- ══════ TRIAL BANNER ══════ -->
 <div class="trial-banner" id="trial-banner" style="display:none">
   <span class="trial-icon">⏳</span>
-  <span class="trial-text">Essai gratuit · <b id="trial-days">—</b></span>
-  <button class="trial-cta" onclick="showPaywall()">Passer Premium</button>
+  <span class="trial-text" id="trial-text"></span>
+  <button class="trial-cta" id="trial-cta" onclick="showPaywall()"></button>
 </div>
 
 <!-- TOP BAR -->
@@ -1416,20 +1416,20 @@ body.no-scroll { overflow: hidden; }
     <span data-i18n="nav_settings">Réglages</span>
   </button>
   <div class="topbar-right">
-    <div id="save-status" class="save-status" title="État de la sauvegarde"></div>
-    <select class="year-select" id="year-select" onchange="onYearChange(this.value)" title="Année du journal"></select>
-    <button class="year-add" onclick="addYear()" title="Ajouter une année">＋</button>
-    <button class="icon-btn" onclick="exportJSON()" title="Exporter (télécharger sauvegarde JSON)">↑</button>
-    <button class="icon-btn" onclick="document.getElementById('import-file').click()" title="Importer une sauvegarde (JSON ou CSV)">↓</button>
+    <div id="save-status" class="save-status" data-i18n-title="ui_save_status" title="État de la sauvegarde"></div>
+    <select class="year-select" id="year-select" onchange="onYearChange(this.value)" data-i18n-title="ui_year_select" title="Année du journal"></select>
+    <button class="year-add" onclick="addYear()" data-i18n-title="ui_year_add" title="Ajouter une année">＋</button>
+    <button class="icon-btn" onclick="exportJSON()" data-i18n-title="ui_export" title="Exporter (télécharger sauvegarde JSON)">↑</button>
+    <button class="icon-btn" onclick="document.getElementById('import-file').click()" data-i18n-title="ui_import" title="Importer une sauvegarde (JSON ou CSV)">↓</button>
     <input type="file" id="import-file" accept="application/json,.json,.csv,text/csv" style="display:none" onchange="importFile(this)">
     <div class="account-wrap" id="account-wrap" style="display:none">
-      <div class="sb-status" title="Compte connecté">
+      <div class="sb-status" data-i18n-title="ui_account" title="Compte connecté">
         <div class="sb-dot connected"></div>
         <span id="account-email">—</span>
       </div>
-      <button class="logout-btn" onclick="logoutUser()" title="Se déconnecter">
+      <button class="logout-btn" onclick="logoutUser()" data-i18n-title="ui_logout_title" title="Se déconnecter">
         <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h3a1 1 0 011 1v10a1 1 0 01-1 1h-3M9 14l-4-4 4-4M5 10h11"/></svg>
-        Déconnexion
+        <span data-i18n="pay_logout">Déconnexion</span>
       </button>
     </div>
     <button class="btn-add" onclick="openAddModal()">
@@ -2059,10 +2059,10 @@ body.no-scroll { overflow: hidden; }
           <div class="settings-card-title" data-i18n="set_checklist_title">📋 Checklist pré-trade</div>
           <div class="settings-card-sub" data-i18n="set_checklist_sub">Liste des contrôles que tu valides avant chaque entrée</div>
         </div>
-        <button class="settings-reset" onclick="resetChecklist()" data-i18n="set_reset" title="Restaurer les valeurs par défaut">↺ Reset</button>
+        <button class="settings-reset" onclick="resetChecklist()" data-i18n="set_reset" data-i18n-title="set_reset_title" title="Restaurer les valeurs par défaut">↺ Reset</button>
       </div>
       <div class="settings-list" id="settings-checklist"></div>
-      <button class="settings-add" onclick="addChecklistItem()">＋ Ajouter un élément</button>
+      <button class="settings-add" onclick="addChecklistItem()" data-i18n="set_add_item">＋ Ajouter un élément</button>
     </div>
 
     <!-- ─── Discipline (checklist pré-session + limite de trades) ─── -->
@@ -2104,10 +2104,10 @@ body.no-scroll { overflow: hidden; }
           <div class="settings-card-title" data-i18n="set_errors_title">⚠️ Erreurs types</div>
           <div class="settings-card-sub" data-i18n="set_errors_sub">Tags que tu peux assigner à tes trades pour identifier tes biais récurrents</div>
         </div>
-        <button class="settings-reset" onclick="resetErrors()" data-i18n="set_reset" title="Restaurer les valeurs par défaut">↺ Reset</button>
+        <button class="settings-reset" onclick="resetErrors()" data-i18n="set_reset" data-i18n-title="set_reset_title" title="Restaurer les valeurs par défaut">↺ Reset</button>
       </div>
       <div class="settings-list" id="settings-errors"></div>
-      <button class="settings-add" onclick="addError()">＋ Ajouter une erreur</button>
+      <button class="settings-add" onclick="addError()" data-i18n="set_add_error">＋ Ajouter une erreur</button>
     </div>
 
     <!-- ─── Tendances ─── -->
@@ -2117,10 +2117,10 @@ body.no-scroll { overflow: hidden; }
           <div class="settings-card-title" data-i18n="set_tend_title">📈 Tendances de marché</div>
           <div class="settings-card-sub" data-i18n="set_tend_sub">Contextes dans lesquels tu trades (In Trend, Range, etc.)</div>
         </div>
-        <button class="settings-reset" onclick="resetTendances()" data-i18n="set_reset" title="Restaurer les valeurs par défaut">↺ Reset</button>
+        <button class="settings-reset" onclick="resetTendances()" data-i18n="set_reset" data-i18n-title="set_reset_title" title="Restaurer les valeurs par défaut">↺ Reset</button>
       </div>
       <div class="settings-list" id="settings-tendances"></div>
-      <button class="settings-add" onclick="addTendance()">＋ Ajouter une tendance</button>
+      <button class="settings-add" onclick="addTendance()" data-i18n="set_add_tendance">＋ Ajouter une tendance</button>
     </div>
 
     <div class="settings-card">
@@ -2129,10 +2129,10 @@ body.no-scroll { overflow: hidden; }
           <div class="settings-card-title" data-i18n="set_conf_title">🎯 Confluences</div>
           <div class="settings-card-sub" data-i18n="set_conf_sub">Tes confluences récurrentes — insérables en 1 clic dans chaque trade</div>
         </div>
-        <button class="settings-reset" onclick="resetConfluences()" data-i18n="set_reset" title="Restaurer les valeurs par défaut">↺ Reset</button>
+        <button class="settings-reset" onclick="resetConfluences()" data-i18n="set_reset" data-i18n-title="set_reset_title" title="Restaurer les valeurs par défaut">↺ Reset</button>
       </div>
       <div class="settings-list" id="settings-confluences"></div>
-      <button class="settings-add" onclick="addConfluence()">＋ Ajouter une confluence</button>
+      <button class="settings-add" onclick="addConfluence()" data-i18n="set_add_confluence">＋ Ajouter une confluence</button>
     </div>
 
     <!-- ─── Risque par trade ─── -->
@@ -2142,7 +2142,7 @@ body.no-scroll { overflow: hidden; }
           <div class="settings-card-title" data-i18n="set_risk_title">🎚️ % de risque par trade</div>
           <div class="settings-card-sub" data-i18n="set_risk_sub">Les paliers proposés dans le champ « Risk » (1R). Ajoute les tiens si tu risques plus de 2%.</div>
         </div>
-        <button class="settings-reset" onclick="resetRiskOptions()" data-i18n="set_reset" title="Restaurer les valeurs par défaut">↺ Reset</button>
+        <button class="settings-reset" onclick="resetRiskOptions()" data-i18n="set_reset" data-i18n-title="set_reset_title" title="Restaurer les valeurs par défaut">↺ Reset</button>
       </div>
       <div class="settings-list" id="settings-risk"></div>
       <button class="settings-add" onclick="addRiskOption()" data-i18n="set_risk_add">＋ Ajouter un palier de risque</button>
@@ -2201,7 +2201,7 @@ body.no-scroll { overflow: hidden; }
       </div>
       <a href="mailto:onertrade@outlook.com" class="settings-contact">
         <span style="font-size:1.2rem">✉️</span>
-        <span><b>onertrade@outlook.com</b><br><span style="color:var(--text3);font-size:.75rem">Réponse sous 24h en semaine</span></span>
+        <span><b>onertrade@outlook.com</b><br><span style="color:var(--text3);font-size:.75rem" data-i18n="set_contact_reply">Réponse sous 24h en semaine</span></span>
       </a>
     </div>
 
@@ -2233,7 +2233,7 @@ body.no-scroll { overflow: hidden; }
 
 <!-- ══════ FOOTER DISCRET (toutes les pages) ══════ -->
 <footer class="app-footer">
-  OneRtrade · Une question ? <a href="mailto:onertrade@outlook.com">onertrade@outlook.com</a> · <a href="#" data-tvp-link onclick="openTvPrivacy(event)">Confidentialité · widgets tiers</a>
+  OneRtrade · <span data-i18n="auth_help">Une question ?</span> <a href="mailto:onertrade@outlook.com">onertrade@outlook.com</a> · <a href="#" data-tvp-link onclick="openTvPrivacy(event)">Confidentialité · widgets tiers</a>
 </footer>
 
 </div><!-- /main -->
@@ -2248,8 +2248,8 @@ body.no-scroll { overflow: hidden; }
       </div>
       <div id="p-result-chip" style="margin-left:8px"></div>
       <div class="panel-nav" style="margin-left:auto">
-        <button class="panel-close" id="p-prev" onclick="panelNav(-1)" title="Trade précédent (→)">‹</button>
-        <button class="panel-close" id="p-next" onclick="panelNav(1)" title="Trade suivant (←)">›</button>
+        <button class="panel-close" id="p-prev" onclick="panelNav(-1)" data-i18n-title="panel_prev" title="Trade précédent (→)">‹</button>
+        <button class="panel-close" id="p-next" onclick="panelNav(1)" data-i18n-title="panel_next" title="Trade suivant (←)">›</button>
       </div>
       <button class="panel-close" onclick="closePanel()">✕</button>
     </div>
@@ -2551,7 +2551,7 @@ body.no-scroll { overflow: hidden; }
   <div class="modal" style="width:420px">
     <div class="modal-title" id="day-modal-title">Trades du jour</div>
     <div id="day-modal-list"></div>
-    <div class="form-actions"><button class="btn-ghost" onclick="closeDayModal()">Fermer</button></div>
+    <div class="form-actions"><button class="btn-ghost" onclick="closeDayModal()" data-i18n="tip_close">Fermer</button></div>
   </div>
 </div>
 
@@ -2995,6 +2995,13 @@ const STRINGS = {
     pay_monthly_name:"Mensuel", pay_monthly_hint:"Sans engagement, résilie quand tu veux",
     pay_yearly_name:"Annuel", pay_yearly_hint:'Équivaut à <span id="pay-yearly-equiv">10 €/mois</span> · 2 mois offerts',
     pay_logout:"Déconnexion", pay_footer:"🔒 Paiement sécurisé · Tes données restent intactes", pay_help:"Besoin d'aide ?",
+    // ─── Barre du haut, réglages, panneau ───
+    ui_save_status:"État de la sauvegarde", ui_year_select:"Année du journal", ui_year_add:"Ajouter une année",
+    ui_export:"Exporter (télécharger sauvegarde JSON)", ui_import:"Importer une sauvegarde (JSON ou CSV)",
+    ui_account:"Compte connecté", ui_logout_title:"Se déconnecter",
+    set_reset_title:"Restaurer les valeurs par défaut", set_add_item:"＋ Ajouter un élément", set_add_error:"＋ Ajouter une erreur",
+    set_add_tendance:"＋ Ajouter une tendance", set_add_confluence:"＋ Ajouter une confluence", set_contact_reply:"Réponse sous 24h en semaine",
+    panel_prev:"Trade précédent (→)", panel_next:"Trade suivant (←)",
   },
   en: {
     nav_overview:"Overview", nav_trades:"Trades", nav_setups:"Setups",
@@ -3218,6 +3225,13 @@ const STRINGS = {
     pay_monthly_name:"Monthly", pay_monthly_hint:"No commitment, cancel anytime",
     pay_yearly_name:"Annual", pay_yearly_hint:'Equivalent to <span id="pay-yearly-equiv">10 €/mois</span> · 2 months free',
     pay_logout:"Sign out", pay_footer:"🔒 Secure payment · Your data stays intact", pay_help:"Need help?",
+    // ─── Top bar, settings, panel ───
+    ui_save_status:"Save status", ui_year_select:"Journal year", ui_year_add:"Add a year",
+    ui_export:"Export (download JSON backup)", ui_import:"Import a backup (JSON or CSV)",
+    ui_account:"Signed-in account", ui_logout_title:"Sign out",
+    set_reset_title:"Restore default values", set_add_item:"＋ Add an item", set_add_error:"＋ Add a mistake",
+    set_add_tendance:"＋ Add a trend", set_add_confluence:"＋ Add a confluence", set_contact_reply:"Reply within 24h on weekdays",
+    panel_prev:"Previous trade (→)", panel_next:"Next trade (←)",
   },
 };
 
@@ -3255,6 +3269,8 @@ function setLang(lang, opts){
   // Re-rend la page courante (les rendus JS utilisent t())
   if(!(opts&&opts.silent) && typeof refreshCurrentPage==='function') refreshCurrentPage();
   if(typeof renderSettings==='function' && typeof currentPage!=='undefined' && currentPage==='settings') renderSettings();
+  if(typeof renderTrialBanner==='function') renderTrialBanner();
+  if(typeof renderYearSelect==='function') renderYearSelect();   // option « Toutes les années »
 }
 function setCurrency(cur){
   if(!CURRENCY[cur]) cur='eur';
@@ -4271,7 +4287,7 @@ function renderYearSelect(){
   const sel = document.getElementById('year-select'); if(!sel) return;
   JOURNAL_YEARS.sort((a,b)=>a-b);
   const opts = [
-    `<option value="all" ${currentYear==='all'?'selected':''}>📊 Toutes les années</option>`,
+    `<option value="all" ${currentYear==='all'?'selected':''}>📊 ${L('Toutes les années','All years')}</option>`,
     ...JOURNAL_YEARS.map(y =>
       `<option value="${y}" ${y===currentYear?'selected':''}>Journal ${y}</option>`
     )
@@ -7470,8 +7486,8 @@ async function submitAuth(){
   const email = document.getElementById('auth-email').value.trim();
   const password = document.getElementById('auth-password').value;
   const btn = document.getElementById('auth-submit');
-  if(!email || !password){ showAuthError('Email et mot de passe requis.'); return; }
-  if(password.length < 6){ showAuthError('Mot de passe : 6 caractères minimum.'); return; }
+  if(!email || !password){ showAuthError(L('Email et mot de passe requis.','Email and password required.')); return; }
+  if(password.length < 6){ showAuthError(L('Mot de passe : 6 caractères minimum.','Password: 6 characters minimum.')); return; }
   btn.disabled = true;
   const originalLabel = btn.textContent;
   btn.textContent = '…';
@@ -7501,10 +7517,10 @@ async function submitAuth(){
     }
   } catch(e){
     const msg = (e.message||'').toLowerCase();
-    if(msg.includes('invalid login')) showAuthError('Email ou mot de passe incorrect.');
-    else if(msg.includes('already registered')) showAuthError('Cet email a déjà un compte. Connecte-toi à la place.');
-    else if(msg.includes('email not confirmed')) showAuthError('Confirme d\'abord ton email (vérifie tes spams).');
-    else showAuthError(e.message || 'Erreur de connexion.');
+    if(msg.includes('invalid login')) showAuthError(L('Email ou mot de passe incorrect.','Incorrect email or password.'));
+    else if(msg.includes('already registered')) showAuthError(L('Cet email a déjà un compte. Connecte-toi à la place.','This email already has an account. Sign in instead.'));
+    else if(msg.includes('email not confirmed')) showAuthError(L('Confirme d\'abord ton email (vérifie tes spams).','Confirm your email first (check your spam folder).'));
+    else showAuthError(e.message || L('Erreur de connexion.','Sign-in error.'));
   } finally {
     btn.disabled = false;
     btn.textContent = originalLabel;
@@ -7513,13 +7529,13 @@ async function submitAuth(){
 
 async function forgotPassword(){
   const email = document.getElementById('auth-email').value.trim();
-  if(!email){ showAuthError('Saisis ton email puis re-clique sur "Mot de passe oublié".'); return; }
+  if(!email){ showAuthError(L('Saisis ton email puis re-clique sur "Mot de passe oublié".','Enter your email, then click "Forgot password" again.')); return; }
   try {
     const { error } = await sb.auth.resetPasswordForEmail(email);
     if(error) throw error;
-    showAuthSuccess('✓ Email de réinitialisation envoyé à ' + email);
+    showAuthSuccess(L('✓ Email de réinitialisation envoyé à ','✓ Reset email sent to ') + email);
   } catch(e){
-    showAuthError(e.message || 'Erreur lors de l\'envoi.');
+    showAuthError(e.message || L('Erreur lors de l\'envoi.','Could not send the email.'));
   }
 }
 
@@ -7899,13 +7915,26 @@ function hidePaywall() {
   document.getElementById('paywall-gate').classList.remove('on');
   document.body.style.overflow = '';
 }
+var trialDaysLeft = null;   // var : lu par setLang() dès le démarrage (pas de TDZ)
+function trialLabel(days){
+  return days <= 0 ? L('dernier jour', 'last day')
+    : (days === 1 ? L('1 jour restant', '1 day left') : days + L(' jours restants', ' days left'));
+}
+// (Re)écrit les textes du bandeau dans la langue courante (appelé aussi par setLang)
+function renderTrialBanner(){
+  if (trialDaysLeft === null) return;
+  const txt = document.getElementById('trial-text'), cta = document.getElementById('trial-cta');
+  if (!txt || !cta) return;
+  txt.innerHTML = L('Essai gratuit', 'Free trial') + ' · <b id="trial-days">' + escapeHtml(trialLabel(trialDaysLeft)) + '</b>';
+  cta.textContent = L('Passer Premium', 'Go Premium');
+}
 function showTrialBanner(days) {
   const el = document.getElementById('trial-banner');
-  const label = days <= 0 ? 'dernier jour' : (days === 1 ? '1 jour restant' : days + ' jours restants');
-  document.getElementById('trial-days').textContent = label;
+  trialDaysLeft = days;
+  renderTrialBanner();
   el.style.display = 'flex';
   document.body.classList.add('has-trial-banner');
-  console.log('[Banner] affiché :', label);
+  console.log('[Banner] affiché :', trialLabel(days));
 }
 function hideTrialBanner() {
   const el = document.getElementById('trial-banner');
@@ -8541,19 +8570,19 @@ function autoDetectPairColumn(rows, header){
 // required = si manquant ou vide → ligne ignorée
 // patterns = mots-clés (normalisés) pour auto-détection du header CSV
 const CORE_FIELDS = [
-  { key: 'pair',     dbCol: 'pair',         label: 'Actif',             required: true,  patterns: ['actif','actifs','pair','paire','symbol','symbole','symbols','asset','instrument','ticker','currency','currencypair','crosse','crosspair','marche','market','devise','devises','nom','name'] },
+  { key: 'pair',     dbCol: 'pair',         label: 'Actif', labelEn: 'Asset',             required: true,  patterns: ['actif','actifs','pair','paire','symbol','symbole','symbols','asset','instrument','ticker','currency','currencypair','crosse','crosspair','marche','market','devise','devises','nom','name'] },
   { key: 'date',     dbCol: 'date',         label: 'Date',              required: true,  patterns: ['date','dateprisedeposition','datedeposition','datedecreation','datecreation','datecreated','datedouverture','tradedate','datedetrade','datedutrade','dateentree','dateentry'] },
-  { key: 'prise',    dbCol: 'prise',        label: 'Prise de position', required: false, patterns: ['prise','prisedeposition','priseposition','position','positiontaken','taken','traded','positionprise'] },
+  { key: 'prise',    dbCol: 'prise',        label: 'Prise de position', labelEn: 'Position taken', required: false, patterns: ['prise','prisedeposition','priseposition','position','positiontaken','taken','traded','positionprise'] },
   { key: 'tf',       dbCol: 'tf',           label: 'Time-Frame',        required: false, patterns: ['tf','timeframe','ut','tframe'] },
-  { key: 'ordre',    dbCol: 'ordre',        label: "Type d'ordre",      required: false, patterns: ['ordre','order','typeordre','typedordre'] },
+  { key: 'ordre',    dbCol: 'ordre',        label: "Type d'ordre", labelEn: 'Order type',      required: false, patterns: ['ordre','order','typeordre','typedordre'] },
   { key: 'risk',     dbCol: 'risk',         label: 'Risk',              required: false, patterns: ['risk','risque','risqu'] },
-  { key: 'result',   dbCol: 'result',       label: 'Résultat',          required: false, patterns: ['result','resultat','outcome'] },
+  { key: 'result',   dbCol: 'result',       label: 'Résultat', labelEn: 'Result',          required: false, patterns: ['result','resultat','outcome'] },
   { key: 'rri',      dbCol: 'rri',          label: 'R/R initial',       required: false, patterns: ['rri','rrinitial','rrinit','riskreward','rrr'] },
   { key: 'rrf',      dbCol: 'rrf',          label: 'R/R final',         required: false, patterns: ['rrf','rrfinal','rfinal','rresult'] },
-  { key: 'jour',     dbCol: 'jour',         label: 'Jour',              required: false, patterns: ['jour','day','dayofweek','jourdelasemaine','weekday','dow'] },
+  { key: 'jour',     dbCol: 'jour',         label: 'Jour', labelEn: 'Day',              required: false, patterns: ['jour','day','dayofweek','jourdelasemaine','weekday','dow'] },
   { key: 'hold',     dbCol: 'hold',         label: 'Holding period',    required: false, patterns: ['hold','holding','holdingperiod','holdperiod','holdtime','holdingtime','duration','tradeduration','timeintrade','timeinposition','positionduration','tradetime','timeheld','heldfor','duree','dureede','dureedetention','dureetrade','dureeposition','periode','periodedetention','tempsdetention','tempsdetrade','tempsentrade','tempsenposition','detention'] },
-  { key: 'type',     dbCol: 'type_trade',   label: 'Type de trade',     required: false, patterns: ['typedetrade','typetrade','tradetype','techfond','methode'] },
-  { key: 'bonTrade', dbCol: 'bon_trade',    label: 'Bon trade',         required: false, patterns: ['bontrade','goodtrade','bon','ok'] },
+  { key: 'type',     dbCol: 'type_trade',   label: 'Type de trade', labelEn: 'Trade type',     required: false, patterns: ['typedetrade','typetrade','tradetype','techfond','methode'] },
+  { key: 'bonTrade', dbCol: 'bon_trade',    label: 'Bon trade', labelEn: 'Good trade',         required: false, patterns: ['bontrade','goodtrade','bon','ok'] },
 ];
 
 // ─── Auto-détection du mapping : pour chaque champ, choisit la meilleure colonne CSV ───
@@ -8597,14 +8626,14 @@ function buildTradeFromMapping(row, mapping, header, baseId, i, lineNumber) {
   const rawPair = getCol('pair');
   const pair = cleanPair(rawPair);
   if (!pair || SKIP_PAIR_VALUES.has(pair)) {
-    return { skip: true, line: lineNumber, reason: `actif vide ou parasite ("${rawPair}")` };
+    return { skip: true, line: lineNumber, reason: L(`actif vide ou parasite ("${rawPair}")`, `empty or invalid asset ("${rawPair}")`) };
   }
 
   // ── 2) Date obligatoire (DD/MM/YYYY strict) ──
   const rawDate = getCol('date');
   const date = parseFrenchDate(rawDate);
   if (!date) {
-    return { skip: true, line: lineNumber, reason: `date invalide ("${rawDate}") — format attendu JJ/MM/AAAA` };
+    return { skip: true, line: lineNumber, reason: L(`date invalide ("${rawDate}") — format attendu JJ/MM/AAAA`, `invalid date ("${rawDate}") — expected format DD/MM/YYYY`) };
   }
 
   // ── 3) Colonnes non mappées → extra_data ──
@@ -8677,14 +8706,14 @@ function csvRowToTradeOrSkip(row, colIdx, baseId, i, lineNumber, header) {
   const rawPair = get('pair');
   const pairClean = cleanPair(rawPair);
   if (!pairClean || SKIP_PAIR_VALUES.has(pairClean)) {
-    return { skip: true, line: lineNumber, reason: `actif vide ou parasite ("${rawPair}")` };
+    return { skip: true, line: lineNumber, reason: L(`actif vide ou parasite ("${rawPair}")`, `empty or invalid asset ("${rawPair}")`) };
   }
 
   // ─── Validation date (STRICTEMENT DD/MM/YYYY) ───
   const rawDate = get('date');
   const date = parseFrenchDate(rawDate);
   if (!date) {
-    return { skip: true, line: lineNumber, reason: `date invalide ("${rawDate}") — format attendu JJ/MM/AAAA` };
+    return { skip: true, line: lineNumber, reason: L(`date invalide ("${rawDate}") — format attendu JJ/MM/AAAA`, `invalid date ("${rawDate}") — expected format DD/MM/YYYY`) };
   }
 
   const JOURS = ['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
@@ -8766,9 +8795,9 @@ function openCsvImportModal() {
     const star = f.required ? '<span class="csv-required">*</span>' : '';
     return `
       <div class="csv-map-row">
-        <label class="csv-map-label">${f.label} ${star}</label>
+        <label class="csv-map-label">${L(f.label, f.labelEn || f.label)} ${star}</label>
         <select class="csv-map-select" onchange="onMappingChange('${f.key}', this.value)">
-          <option value="-1" ${selectedIdx == null || selectedIdx < 0 ? 'selected' : ''}>— ignorer —</option>
+          <option value="-1" ${selectedIdx == null || selectedIdx < 0 ? 'selected' : ''}>${L('— ignorer —','— skip —')}</option>
           ${st.header.map((h, i) => `<option value="${i}" ${selectedIdx === i ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('')}
         </select>
       </div>`;
@@ -8803,18 +8832,19 @@ function refreshImportPreview() {
 
   // Stats
   document.getElementById('csv-stats').innerHTML = `
-    <div class="csv-stat ok"><div class="csv-stat-label">Lignes valides</div><div class="csv-stat-val">${valid.length}</div></div>
-    <div class="csv-stat skip"><div class="csv-stat-label">Lignes ignorées</div><div class="csv-stat-val">${skipped.length}</div></div>
-    <div class="csv-stat"><div class="csv-stat-label">Actifs uniques</div><div class="csv-stat-val">${[...new Set(valid.map(t=>t.pair))].length}</div></div>
+    <div class="csv-stat ok"><div class="csv-stat-label">${L('Lignes valides','Valid rows')}</div><div class="csv-stat-val">${valid.length}</div></div>
+    <div class="csv-stat skip"><div class="csv-stat-label">${L('Lignes ignorées','Skipped rows')}</div><div class="csv-stat-val">${skipped.length}</div></div>
+    <div class="csv-stat"><div class="csv-stat-label">${L('Actifs uniques','Unique assets')}</div><div class="csv-stat-val">${[...new Set(valid.map(t=>t.pair))].length}</div></div>
   `;
 
   // Aperçu des colonnes non-mappées (qui iront dans extra_data)
   const usedIdxs = new Set(Object.values(st.mapping).filter(v => v >= 0));
   const extraCols = st.header.filter((_, i) => !usedIdxs.has(i));
   document.getElementById('csv-extra-info').innerHTML = extraCols.length
-    ? `<b>${extraCols.length} colonne(s) non mappée(s)</b> seront stockées dans <code>extra_data</code> (aucune perte) :<br>` +
+    ? L(`<b>${extraCols.length} colonne(s) non mappée(s)</b> seront stockées dans <code>extra_data</code> (aucune perte) :<br>`,
+        `<b>${extraCols.length} unmapped column(s)</b> will be stored in <code>extra_data</code> (nothing lost):<br>`) +
       `<span style="color:var(--text3)">${extraCols.map(escapeHtml).join(', ')}</span>`
-    : `<b>Toutes les colonnes sont mappées</b> — <code>extra_data</code> sera vide.`;
+    : L(`<b>Toutes les colonnes sont mappées</b> — <code>extra_data</code> sera vide.`, `<b>All columns are mapped</b> — <code>extra_data</code> will be empty.`);
 
   // Lignes ignorées
   const skipBox = document.getElementById('csv-skipped-box');
@@ -8824,8 +8854,8 @@ function refreshImportPreview() {
     skipBox.style.display = 'block';
     const shown = skipped.slice(0, 15);
     document.getElementById('csv-skipped-list').innerHTML =
-      shown.map(s => `<li>Ligne ${s.line} : ${escapeHtml(s.reason)}</li>`).join('') +
-      (skipped.length > 15 ? `<li>… +${skipped.length - 15} autres</li>` : '');
+      shown.map(s => `<li>${L('Ligne','Row')} ${s.line} : ${escapeHtml(s.reason)}</li>`).join('') +
+      (skipped.length > 15 ? `<li>… +${skipped.length - 15} ${L('autres','more')}</li>` : '');
   }
 
   // Aperçu (5 lignes)
@@ -8841,24 +8871,24 @@ function refreshImportPreview() {
       <td class="num">${t.rri != null ? t.rri.toFixed(2) : '—'}</td>
       <td class="num ${t.rrf > 0 ? 'pos' : t.rrf < 0 ? 'neg' : ''}">${t.rrf != null ? (t.rrf>0?'+':'') + t.rrf.toFixed(2) : '—'}</td>
       <td>${escapeHtml(t.hold || '—')}</td>
-      <td style="font-size:.7rem;color:var(--text3)">${Object.keys(t.extra_data||{}).length} champ(s)</td>
+      <td style="font-size:.7rem;color:var(--text3)">${Object.keys(t.extra_data||{}).length} ${L('champ(s)','field(s)')}</td>
     </tr>
   `).join('');
   document.getElementById('csv-preview-table').innerHTML = `
     <table>
       <thead><tr>
-        <th>Actif</th><th>Date</th><th>TF</th><th>Ordre</th><th>Risk</th>
-        <th>Résultat</th>
+        <th>${L('Actif','Asset')}</th><th>Date</th><th>TF</th><th>${L('Ordre','Order')}</th><th>Risk</th>
+        <th>${L('Résultat','Result')}</th>
         <th class="ar">R/R i</th><th class="ar">R/R f</th>
         <th>Hold</th>
         <th>extra_data</th>
       </tr></thead>
-      <tbody>${tbody || '<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--text3)">Aucune ligne valide avec le mapping actuel</td></tr>'}</tbody>
+      <tbody>${tbody || '<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--text3)">' + L('Aucune ligne valide avec le mapping actuel','No valid row with the current mapping') + '</td></tr>'}</tbody>
     </table>`;
 
   // Bouton confirm
   const btn = document.getElementById('csv-import-confirm');
-  btn.textContent = valid.length ? `Importer ${valid.length} trades` : 'Aucun trade à importer';
+  btn.textContent = valid.length ? L(`Importer ${valid.length} trades`, `Import ${valid.length} trades`) : L('Aucun trade à importer','No trade to import');
   btn.disabled = valid.length === 0;
 }
 
