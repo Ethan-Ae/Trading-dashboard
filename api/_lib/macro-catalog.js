@@ -17,6 +17,8 @@
 //    qoq    → % sur la période précédente  diff → écart sur la période
 //    diff3  → écart sur 3 périodes (ONS : trimestre glissant)
 //  unit : '%' (taux ou variation) · 'pts' (solde d'opinion) · 'k' (milliers) · 'idx'
+//         · 'bn' (milliards de la monnaie du pays ; scale = facteur appliqué à la valeur publiée)
+//  score : false → affichage seulement, la série n'entre PAS dans la Dynamique macro (DISPLAY_ONLY)
 //  good : sens « favorable » pour la couleur de la flèche (1 hausse, -1 baisse,
 //         0 neutre — l'inflation n'est ni bonne ni mauvaise en soi)
 // ════════════════════════════════════════════════════════════════
@@ -63,11 +65,19 @@ export const SERIES = [
   { key: 'USD.cpi_core', currency: 'USD', category: 'inflation', fr: 'CPI core a/a', en: 'Core CPI y/y',
     source: 'bls', code: 'CUUR0000SA0L1E', freq: 'M', transform: 'yoy', unit: '%', good: 0,
     url: 'https://www.bls.gov/cpi/', cite: 'U.S. Bureau of Labor Statistics' },
+  // PCE : indicateur d'inflation suivi par la Fed (fichier NIPA mensuel). Affichage seulement (hors score).
+  { key: 'USD.pce_core', currency: 'USD', category: 'inflation', fr: 'PCE core a/a', en: 'Core PCE y/y', score: false,
+    source: 'bea', code: 'DPCCRG', freq: 'M', transform: 'yoy', unit: '%', good: 0,
+    url: 'https://www.bea.gov/data/personal-consumption-expenditures-price-index-excluding-food-and-energy', cite: 'U.S. Bureau of Economic Analysis' },
   { key: 'USD.unemp', currency: 'USD', category: 'emploi', fr: 'Taux de chômage', en: 'Unemployment rate',
     source: 'bls', code: 'LNS14000000', freq: 'M', transform: 'level', unit: '%', good: -1,
     url: 'https://www.bls.gov/cps/', cite: 'U.S. Bureau of Labor Statistics' },
   { key: 'USD.emp', currency: 'USD', category: 'emploi', fr: 'Emplois non agricoles (var.)', en: 'Nonfarm payrolls (chg.)',
     source: 'bls', code: 'CES0000000001', freq: 'M', transform: 'diff', unit: 'k', good: 1,
+    url: 'https://www.bls.gov/ces/', cite: 'U.S. Bureau of Labor Statistics' },
+  // Salaire nominal (non corrigé de l'inflation). Affichage seulement (hors score).
+  { key: 'USD.ahe', currency: 'USD', category: 'emploi', fr: 'Salaire horaire moyen a/a', en: 'Average hourly earnings y/y', score: false,
+    source: 'bls', code: 'CES0500000003', freq: 'M', transform: 'yoy', unit: '%', good: 0,
     url: 'https://www.bls.gov/ces/', cite: 'U.S. Bureau of Labor Statistics' },
   { key: 'USD.gdp_qoq', currency: 'USD', category: 'croissance', fr: 'PIB t/t (annualisé)', en: 'GDP q/q (annualized)',
     source: 'bea', code: 'A191RL', freq: 'Q', transform: 'level', unit: '%', good: 1,
@@ -92,12 +102,19 @@ export const SERIES = [
   { key: 'EUR.hicp_core', currency: 'EUR', category: 'inflation', fr: 'HICP core a/a', en: 'Core HICP y/y',
     ...EUROSTAT('prc_hicp_minr', 'geo=EA&coicop18=TOT_X_NRG_FOOD&unit=RCH_A'), freq: 'M', transform: 'level', unit: '%', good: 0,
     url: 'https://ec.europa.eu/eurostat/web/hicp', cite: 'Eurostat' },
+  { key: 'EUR.hicp_serv', currency: 'EUR', category: 'inflation', fr: 'HICP services a/a', en: 'HICP services y/y', score: false,
+    ...EUROSTAT('prc_hicp_minr', 'geo=EA&coicop18=SERV&unit=RCH_A'), freq: 'M', transform: 'level', unit: '%', good: 0,
+    url: 'https://ec.europa.eu/eurostat/web/hicp', cite: 'Eurostat' },
   { key: 'EUR.unemp', currency: 'EUR', category: 'emploi', fr: 'Taux de chômage', en: 'Unemployment rate',
     ...EUROSTAT('une_rt_m', 'geo=EA21&s_adj=SA&age=TOTAL&sex=T&unit=PC_ACT'), freq: 'M', transform: 'level', unit: '%', good: -1,
     url: 'https://ec.europa.eu/eurostat/web/lfs', cite: 'Eurostat' },
   { key: 'EUR.emp', currency: 'EUR', category: 'emploi', fr: 'Emploi t/t', en: 'Employment q/q',
     ...EUROSTAT('namq_10_pe', 'geo=EA21&s_adj=SCA&na_item=EMP_DC&unit=PCH_PRE_PER'), freq: 'Q', transform: 'level', unit: '%', good: 1,
     url: 'https://ec.europa.eu/eurostat/web/national-accounts', cite: 'Eurostat' },
+  // Indice du coût de la main-d'œuvre, composante « salaires et traitements » (D11), secteurs B à S
+  { key: 'EUR.wages', currency: 'EUR', category: 'emploi', fr: 'Coût salarial horaire a/a', en: 'Hourly wage costs y/y', score: false,
+    ...EUROSTAT('lc_lci_r2_q', 'geo=EA21&nace_r2=B-S&lcstruct=D11&s_adj=SCA&unit=PCH_SM'), freq: 'Q', transform: 'level', unit: '%', good: 0,
+    url: 'https://ec.europa.eu/eurostat/web/labour-market/labour-costs', cite: 'Eurostat' },
   { key: 'EUR.gdp_qoq', currency: 'EUR', category: 'croissance', fr: 'PIB t/t', en: 'GDP q/q',
     ...EUROSTAT('namq_10_gdp', 'geo=EA21&s_adj=SCA&na_item=B1GQ&unit=CLV_PCH_PRE'), freq: 'Q', transform: 'level', unit: '%', good: 1,
     url: 'https://ec.europa.eu/eurostat/web/national-accounts', cite: 'Eurostat' },
@@ -127,12 +144,19 @@ export const SERIES = [
   { key: 'GBP.cpi_core', currency: 'GBP', category: 'inflation', fr: 'CPI core a/a', en: 'Core CPI y/y',
     ...ONS('economy/inflationandpriceindices/timeseries/dko8/mm23'), freq: 'M', transform: 'level', unit: '%', good: 0,
     url: 'https://www.ons.gov.uk/economy/inflationandpriceindices', cite: 'Office for National Statistics' },
+  { key: 'GBP.cpi_serv', currency: 'GBP', category: 'inflation', fr: 'CPI services a/a', en: 'Services CPI y/y', score: false,
+    ...ONS('economy/inflationandpriceindices/timeseries/d7nn/mm23'), freq: 'M', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.ons.gov.uk/economy/inflationandpriceindices', cite: 'Office for National Statistics' },
   { key: 'GBP.unemp', currency: 'GBP', category: 'emploi', fr: 'Taux de chômage (3 mois)', en: 'Unemployment rate (3 months)',
     ...ONS('employmentandlabourmarket/peoplenotinwork/unemployment/timeseries/mgsx/lms'), freq: 'M', transform: 'level', unit: '%', good: -1,
     url: 'https://www.ons.gov.uk/employmentandlabourmarket', cite: 'Office for National Statistics' },
   { key: 'GBP.emp', currency: 'GBP', category: 'emploi', fr: 'Emploi (var. sur 3 mois)', en: 'Employment (3-month chg.)',
     ...ONS('employmentandlabourmarket/peopleinwork/employmentandemployeetypes/timeseries/mgrz/lms'), freq: 'M', transform: 'diff3', unit: 'k', good: 1,
     url: 'https://www.ons.gov.uk/employmentandlabourmarket', cite: 'Office for National Statistics' },
+  // Salaires hors primes (AWE regular pay), moyenne sur 3 mois comparée à un an plus tôt
+  { key: 'GBP.wages', currency: 'GBP', category: 'emploi', fr: 'Salaires hors primes a/a (moy. 3 mois)', en: 'Regular pay y/y (3-month avg.)', score: false,
+    ...ONS('employmentandlabourmarket/peopleinwork/earningsandworkinghours/timeseries/kai9/lms'), freq: 'M', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.ons.gov.uk/employmentandlabourmarket/peopleinwork/earningsandworkinghours', cite: 'Office for National Statistics' },
   // PIB : 1re estimation dans « pn2 », comptes trimestriels dans « qna » → on garde la publication la plus récente
   { key: 'GBP.gdp_qoq', currency: 'GBP', category: 'croissance', fr: 'PIB t/t', en: 'GDP q/q',
     ...ONS('economy/grossdomesticproductgdp/timeseries/ihyq/pn2'), alt: ['economy/grossdomesticproductgdp/timeseries/ihyq/qna'],
@@ -148,6 +172,10 @@ export const SERIES = [
   { key: 'GBP.ip', currency: 'GBP', category: 'croissance', fr: 'Production industrielle a/a', en: 'Industrial production y/y',
     ...ONS('economy/economicoutputandproductivity/output/timeseries/k222/diop'), freq: 'M', transform: 'yoy', unit: '%', good: 1,
     url: 'https://www.ons.gov.uk/economy/economicoutputandproductivity/output', cite: 'Office for National Statistics' },
+  // Publiée en millions de livres → affichée en milliards (scale)
+  { key: 'GBP.trade', currency: 'GBP', category: 'croissance', fr: 'Balance commerciale (biens et services, CVS)', en: 'Trade balance (goods & services, SA)', score: false,
+    ...ONS('economy/nationalaccounts/balanceofpayments/timeseries/ikbj/mret'), freq: 'M', transform: 'level', unit: 'bn', scale: 0.001, good: 0,
+    url: 'https://www.ons.gov.uk/economy/nationalaccounts/balanceofpayments', cite: 'Office for National Statistics' },
 
   // ─── CAD (Statistique Canada, vecteurs WDS) ───────────────────────────
   { key: 'CAD.cpi', currency: 'CAD', category: 'inflation', fr: 'IPC a/a', en: 'CPI y/y',
@@ -205,6 +233,10 @@ export const SERIES = [
   { key: 'AUD.emp', currency: 'AUD', category: 'emploi', fr: 'Emploi (var.)', en: 'Employment (chg.)',
     source: 'abs', code: 'LF,1.0.0/M3.3.1599.20.AUS.M', freq: 'M', transform: 'diff', unit: 'k', good: 1,
     url: 'https://www.abs.gov.au/statistics/labour/employment-and-unemployment', cite: 'Australian Bureau of Statistics' },
+  // Variation sur un an publiée en données brutes seulement (pas de série CVS a/a à l'ABS)
+  { key: 'AUD.wpi', currency: 'AUD', category: 'emploi', fr: 'Indice des prix des salaires a/a (brut)', en: 'Wage price index y/y (original)', score: false,
+    source: 'abs', code: 'WPI,1.2.0/3.THRPIB.7.TOT.10.AUS.Q', freq: 'Q', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.abs.gov.au/statistics/economy/price-indexes-and-inflation/wage-price-index-australia', cite: 'Australian Bureau of Statistics' },
   { key: 'AUD.gdp_qoq', currency: 'AUD', category: 'croissance', fr: 'PIB t/t', en: 'GDP q/q',
     source: 'abs', code: 'ANA_AGG,1.0.0/M2.GPM.20.AUS.Q', freq: 'Q', transform: 'level', unit: '%', good: 1,
     url: 'https://www.abs.gov.au/statistics/economy/national-accounts', cite: 'Australian Bureau of Statistics' },
@@ -214,6 +246,10 @@ export const SERIES = [
   { key: 'AUD.retail', currency: 'AUD', category: 'croissance', fr: 'Ventes au détail a/a (nominal)', en: 'Retail turnover y/y (nominal)',
     source: 'abs', code: 'HSI_RETAIL_TURNOVER,1.0.0/13.AUS.20.CUR.20.M', freq: 'M', transform: 'yoy', unit: '%', good: 1,
     url: 'https://www.abs.gov.au/statistics/economy/finance/monthly-household-spending-indicator', cite: 'Australian Bureau of Statistics' },
+  // Publiée en millions d'AUD → affichée en milliards (scale)
+  { key: 'AUD.trade', currency: 'AUD', category: 'croissance', fr: 'Balance commerciale des biens (CVS)', en: 'Goods trade balance (SA)', score: false,
+    source: 'abs', code: 'ITGS,1.2.0/M1.170.20.AUS.M', freq: 'M', transform: 'level', unit: 'bn', scale: 0.001, good: 0,
+    url: 'https://www.abs.gov.au/statistics/economy/international-trade/international-trade-goods', cite: 'Australian Bureau of Statistics' },
   // ─── JPY (e-Stat : Statistics Bureau, METI) ───────────────────────────
   //  IPC base 2025 (série raccordée depuis 1970), variation sur un an publiée.
   //  Ventes au détail : valeur nominale (le METI ne publie pas de volume).
@@ -222,6 +258,10 @@ export const SERIES = [
     url: 'https://www.e-stat.go.jp/dbview?sid=0004052037', cite: 'Statistics Bureau of Japan (e-Stat)' },
   { key: 'JPY.cpi_core', currency: 'JPY', category: 'inflation', fr: 'IPC core a/a (hors produits frais)', en: 'Core CPI y/y (ex fresh food)',
     ...ESTAT_CPI('生鮮食品を除く総合', { min: -10, max: 20 }), freq: 'M', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.e-stat.go.jp/dbview?sid=0004052037', cite: 'Statistics Bureau of Japan (e-Stat)' },
+  // « Core-core » : hors produits frais et énergie. Affichage seulement (hors score).
+  { key: 'JPY.cpi_core_core', currency: 'JPY', category: 'inflation', fr: 'IPC hors produits frais et énergie a/a', en: 'CPI ex fresh food & energy y/y', score: false,
+    ...ESTAT_CPI('生鮮食品及びエネルギーを除く総合', { min: -10, max: 20 }), freq: 'M', transform: 'level', unit: '%', good: 0,
     url: 'https://www.e-stat.go.jp/dbview?sid=0004052037', cite: 'Statistics Bureau of Japan (e-Stat)' },
   { key: 'JPY.unemp', currency: 'JPY', category: 'emploi', fr: 'Taux de chômage (CVS)', en: 'Unemployment rate (SA)',
     ...ESTAT_FILE('000031831358', 'unemp', { kind: 'lfs', sheet: '季節調整値', column: '完全失業率（％）', bounds: { min: 0, max: 15 } }),
@@ -277,6 +317,10 @@ export const SERIES = [
   { key: 'NZD.emp', currency: 'NZD', category: 'emploi', fr: 'Emploi (var.)', en: 'Employment (chg.)',
     ...NZ('labour-market-statistics', /^household-labour-force-survey-[a-z]+-\d{4}-quarter\.xlsx$/, 'S1A3S', { backfill: true, calc: 'diff' }), freq: 'Q', transform: 'level', unit: 'k', good: 1,
     url: 'https://www.stats.govt.nz/indicators/employment-rate/', cite: 'Stats NZ (CC BY 4.0)' },
+  // Indice du coût salarial (salaires et taux horaires ordinaires, tous secteurs), bloc « a/a » du tableau 1
+  { key: 'NZD.lci', currency: 'NZD', category: 'emploi', fr: 'Indice du coût salarial a/a', en: 'Labour cost index (wages) y/y', score: false,
+    ...NZ('labour-market-statistics', /^labour-cost-index-salary-and-wage-rates-[a-z]+-\d{4}-quarter\.xlsx$/, 'SG51Z9', { sheet: /^\s*Table 1$/, block: /same quarter of previous year/i, backfill: true }), freq: 'Q', transform: 'level', unit: '%', good: 0,
+    url: 'https://www.stats.govt.nz/topics/income', cite: 'Stats NZ (CC BY 4.0)' },
   { key: 'NZD.gdp_qoq', currency: 'NZD', category: 'croissance', fr: 'PIB t/t', en: 'GDP q/q',
     ...NZ('gross-domestic-product', /^gross-domestic-product-[a-z]+-\d{4}-quarter\.csv$/, 'SNEQ.SG01RSC00B01'), freq: 'Q', transform: 'qoq', unit: '%', good: 1,
     url: 'https://www.stats.govt.nz/topics/gross-domestic-product', cite: 'Stats NZ (CC BY 4.0)' },
@@ -290,15 +334,20 @@ export const SERIES = [
 
 // Lignes « non disponibles » affichées pour être transparent sur les trous
 export const MISSING = {
-  USD: { sentiment: { fr: 'Michigan, Conference Board, ISM : données sous licence payante', en: 'Michigan, Conference Board, ISM: paid licence' } },
+  USD: { sentiment: { fr: 'Michigan, Conference Board, ISM : données sous licence payante', en: 'Michigan, Conference Board, ISM: paid licence' },
+         croissance: { fr: 'Balance commerciale (Census) : pas encore branchée', en: 'Trade balance (Census): not connected yet' } },
+  EUR: { croissance: { fr: 'Balance commerciale : la zone euro à 21 pays n’est pas encore publiée par Eurostat', en: 'Trade balance: the 21-country euro area is not yet published by Eurostat' } },
   GBP: { sentiment: { fr: 'GfK, CBI : données sous licence payante', en: 'GfK, CBI: paid licence' } },
-  CAD: { sentiment: { fr: 'Pas de source officielle mensuelle gratuite', en: 'No free official monthly source' } },
+  CAD: { sentiment: { fr: 'Pas de source officielle mensuelle gratuite', en: 'No free official monthly source' },
+         emploi: { fr: 'Salaires (Statistique Canada) : pas encore branchés', en: 'Wages (Statistics Canada): not connected yet' },
+         croissance: { fr: 'PIB mensuel, balance commerciale (Statistique Canada) : pas encore branchés', en: 'Monthly GDP, trade balance (Statistics Canada): not connected yet' } },
   AUD: { sentiment: { fr: 'Westpac, NAB : données sous licence payante', en: 'Westpac, NAB: paid licence' },
          croissance: { fr: 'Production industrielle : pas de série mensuelle (ABS)', en: 'Industrial production: no monthly series (ABS)' } },
   CHF: { sentiment: { fr: 'Confiance des consommateurs (SECO) : reproduction soumise à autorisation écrite ; KOF, procure.ch : sous licence', en: 'Consumer sentiment (SECO): reproduction requires written consent; KOF, procure.ch: licensed' },
          croissance: { fr: 'PIB trimestriel (SECO) : reproduction soumise à autorisation écrite', en: 'Quarterly GDP (SECO): reproduction requires written consent' } },
   JPY: { sentiment: { fr: 'Tankan (BoJ), confiance des ménages (Cabinet Office) : pas encore branchés', en: 'Tankan (BoJ), consumer confidence (Cabinet Office): not connected yet' },
-         croissance: { fr: 'PIB trimestriel (Cabinet Office) : pas encore branché', en: 'Quarterly GDP (Cabinet Office): not connected yet' } },
+         emploi: { fr: 'Salaires (ministère du Travail) : pas encore branchés', en: 'Wages (Ministry of Labour): not connected yet' },
+         croissance: { fr: 'PIB trimestriel (Cabinet Office), balance commerciale : pas encore branchés', en: 'Quarterly GDP (Cabinet Office), trade balance: not connected yet' } },
   NZD: { sentiment: { fr: 'ANZ, Westpac, NZIER : données sous licence payante', en: 'ANZ, Westpac, NZIER: paid licence' },
          croissance: { fr: 'Production industrielle : pas de série officielle mensuelle', en: 'Industrial production: no official monthly series' } },
 };
@@ -317,3 +366,8 @@ export function sourceCode(s) {
 // de la nouvelle série ; bascule automatique sur la nouvelle seule dès qu'elle a
 // l'historique minimum). Les séries d'appoint ne sont ni affichées ni comptées seules.
 export const SPLICES = Object.fromEntries(SERIES.filter((s) => s.spliceInto).map((s) => [s.spliceInto, s.key]));
+
+// Séries affichées seulement : n'entrent PAS dans la « Dynamique macro » (score inchangé).
+// Pour en faire entrer une, retirer « score: false » de son entrée (décision de l'utilisateur).
+// Même liste dans terminal.js (mention « hors score », visible par l'admin seulement).
+export const DISPLAY_ONLY = SERIES.filter((s) => s.score === false).map((s) => s.key);

@@ -43,7 +43,7 @@
 // Pondérations des catégories (somme = 1) — modifiable ici
 export const WEIGHTS = { inflation: 0.30, emploi: 0.30, croissance: 0.25, sentiment: 0.15 };
 export const CATEGORIES = Object.keys(WEIGHTS);
-import { SPLICES } from './macro-catalog.js';
+import { SPLICES, DISPLAY_ONLY } from './macro-catalog.js';
 
 export const SCORE_CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'];
 
@@ -261,7 +261,8 @@ export async function runScores({ sb, now = new Date() }) {
       .select('id, series_key, currency, category, frequency, unit, transform, good, higher_is_better, active')
       .not('series_key', 'is', null).order('id', { ascending: true }));
   } catch (e) { throw new Error('macro_series (lecture) : ' + e.message); }
-  series = series.filter((s) => s.active !== false && SCORE_CURRENCIES.includes(s.currency) && WEIGHTS[s.category] !== undefined);
+  // Séries « affichage seulement » (DISPLAY_ONLY) : ni comptées, ni « prévues » → score inchangé
+  series = series.filter((s) => s.active !== false && SCORE_CURRENCIES.includes(s.currency) && WEIGHTS[s.category] !== undefined && !DISPLAY_ONLY.includes(s.series_key));
 
   const obs = {};
   const ids = series.map((s) => s.id);

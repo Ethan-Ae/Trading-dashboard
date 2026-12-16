@@ -99,19 +99,33 @@ export function seriesFromRows(rows, { match, after, freq, nth = 0 }) {
  * Feuille « en colonnes » (Stats NZ HLFS) : une ligne « Series ref » donne
  * les codes, puis une ligne par trimestre (année en col. 0, mois en col. 1).
  */
-export function seriesFromColumns(rows, { code, freq }) {
+export function seriesFromColumns(rows, { code, freq, block = null }) {
   const ri = rows.findIndex((r) => /Series ref/i.test(String(r?.[0] || '')) && r.some((x) => x === code));
   if (ri < 0) return null;
   const col = rows[ri].indexOf(code);
+  // block : titre du sous-tableau voulu (ex. « Percentage change from same quarter of previous year »)
+  let start = ri + 1;
+  if (block) {
+    const bi = rows.findIndex((r, i) => i > ri && block.test(String(r?.[0] || '')));
+    const next = rows.findIndex((r, i) => i > ri && /Series ref/i.test(String(r?.[0] || '')));
+    if (bi < 0 || (next >= 0 && bi > next)) return null;
+    start = bi + 1;
+  }
   const out = [];
   let y = null;
-  for (let i = ri + 1; i < rows.length; i++) {
+  for (let i = start; i < rows.length; i++) {
     const r = rows[i] || [];
     if (/Series ref/i.test(String(r[0] || ''))) break;
     const yy = Number(r[0]);
     if (yy > 1900 && yy < 2200) y = yy;
-    const mo = typeof r[1] === 'string' ? MON[r[1].trim().toLowerCase()] : null;
-    if (!mo || !y) { if (out.length && !r.some((x) => x !== null && x !== '')) break; continue; }
+    const mcell = typeof r[1] === 'string' ? r[1] : (block && typeof r[2] === 'string' ? r[2] : null);
+    const mo = mcell ? MON[mcell.trim().toLowerCase()] : null;
+    if (!mo || !y) {
+      if (out.length && !r.some((x) => x !== null && x !== '')) break;
+      // Sous-tableau suivant (titre en texte) : fin du bloc choisi
+      if (block && out.length && typeof r[0] === 'string' && !(yy > 1900)) break;
+      continue;
+    }
     out.push({ date: dateOf({ y, m: mo }, freq), value: num(r[col]) });
   }
   return sortPts(out);
@@ -291,7 +305,7 @@ async function nzFilePoints(client, asset, group, cache) {
       const sheets = s.opt.sheet ? [s.opt.sheet] : c.wb.names;
       for (const n of sheets) {
         const rows = sheetOf(c.wb, n);
-        pts = seriesFromColumns(rows, { code: s.opt.code, freq: s.freq });
+        pts = seriesFromColumns(rows, { code: s.opt.code, freq: s.freq, block: s.opt.block || null });
         if (!pts) { try { pts = seriesFromRows(rows, { match: s.opt.code, freq: s.freq }); } catch (e) { pts = null; } }
         if (pts && pts.length) break;
       }

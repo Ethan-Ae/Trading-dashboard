@@ -180,9 +180,12 @@ export function cpiCodes(meta, items) {
   if (!tab) { tab = tabs.find((c) => /^指数$/.test(bare(c['@name']))); yoy = false; }
   if (!tab) throw new Error(`onglet « 前年同月比 » ou « 指数 » introuvable (${tabs.map((c) => c['@name']).join(', ')})`);
   const area = classCode(by('area'), '全国');
-  const cat = Object.fromEntries(items.map((it) => [it, classCodes(by('cat01'), it)]));
+  // Poste introuvable : erreur pour CETTE série seulement (les autres postes du tableau passent)
+  const cat = {}, missing = {};
+  for (const it of items) { try { cat[it] = classCodes(by('cat01'), it); } catch (e) { missing[it] = e.message; } }
+  if (!Object.keys(cat).length) throw new Error(Object.values(missing).join(' ; '));
   const updated = meta?.GET_META_INFO?.METADATA_INF?.TABLE_INF?.UPDATED_DATE || null;
-  return { tab: tab['@code'], yoy, area, cat, updated };
+  return { tab: tab['@code'], yoy, area, cat, missing, updated };
 }
 
 /** Réponse getStatsData → points par code de poste (mois seulement : AAAA00MMMM) */
@@ -222,8 +225,9 @@ async function estatApi(list, ctx) {
       status(meta, 'GET_META_INFO');
       const codes = cpiCodes(meta, group.map((s) => s.opt.item));
       const version = codes.updated ? String(codes.updated) : null;
-      const fresh = group.filter((s) => !(version && ctx.versions[s.key] === version && ctx.hasData[s.key]));
-      for (const s of group) if (!fresh.includes(s)) out[s.key] = { unchanged: true, version };
+      for (const s of group) if (codes.missing[s.opt.item]) out[s.key] = { error: `e-Stat ${sid} : ${codes.missing[s.opt.item]}` };
+      const fresh = group.filter((s) => !out[s.key] && !(version && ctx.versions[s.key] === version && ctx.hasData[s.key]));
+      for (const s of group) if (!out[s.key] && !fresh.includes(s)) out[s.key] = { unchanged: true, version };
       if (!fresh.length) continue;
       const from = `${startYear(8)}000101`;
       const allCodes = [...new Set(fresh.flatMap((s) => codes.cat[s.opt.item]))];

@@ -50,28 +50,31 @@ async function fed(list) {
   return out;
 }
 
-// ─── BEA (fichier NIPA trimestriel, sans clé ; téléchargé seulement s'il a changé) ─
-const BEA_FILE = 'https://apps.bea.gov/national/Release/TXT/NipaDataQ.txt';
-async function bea(list, ctx) {
-  const head = await http(BEA_FILE, { method: 'HEAD', as: 'response' });
+// ─── BEA (fichiers NIPA trimestriel et mensuel, sans clé ; téléchargés seulement s'ils ont changé) ─
+//  Un fichier par fréquence : une panne du fichier mensuel ne touche que les séries mensuelles.
+const BEA_FILES = { Q: 'https://apps.bea.gov/national/Release/TXT/NipaDataQ.txt', M: 'https://apps.bea.gov/national/Release/TXT/NipaDataM.txt' };
+export function beaLine(line, y0) {
+  const m = /^([^,]+),(\d{4})(?:Q([1-4])|M(0[1-9]|1[0-2])),"?([^"]*)"?/.exec(line);
+  if (!m || +m[2] < y0) return null;
+  return { code: m[1], date: m[3] ? periodDate(`${m[2]}-Q${m[3]}`) : `${m[2]}-${m[4]}-01`, value: num(m[5]) };
+}
+async function beaFile(file, list, ctx) {
+  const head = await http(file, { method: 'HEAD', as: 'response' });
   const version = head.headers.get('last-modified') || head.headers.get('etag') || null;
   const out = {};
   const fresh = list.filter((s) => !(version && ctx.versions[s.key] === version && ctx.hasData[s.key]));
   for (const s of list) if (!fresh.includes(s)) out[s.key] = { unchanged: true, version };
   if (!fresh.length) return out;
-  const r = await http(BEA_FILE, { as: 'response', timeoutMs: 45000 });
+  const r = await http(file, { as: 'response', timeoutMs: 60000 });
   const want = new Map(fresh.map((s) => [s.code, []]));
   const y0 = startYear(7);
   const dec = new TextDecoder();
   let rest = '';
   const take = (line) => {
     const i = line.indexOf(',');
-    if (i < 0) return;
-    const code = line.slice(0, i);
-    const arr = want.get(code);
-    if (!arr) return;
-    const m = /^[^,]+,(\d{4})Q([1-4]),"?([^"]*)"?/.exec(line);
-    if (m && +m[1] >= y0) arr.push({ date: periodDate(`${m[1]}-Q${m[2]}`), value: num(m[3]) });
+    if (i < 0 || !want.has(line.slice(0, i))) return;
+    const p = beaLine(line, y0);
+    if (p) want.get(p.code).push({ date: p.date, value: p.value });
   };
   for await (const chunk of r.body) {
     rest += dec.decode(chunk, { stream: true });
@@ -84,6 +87,16 @@ async function bea(list, ctx) {
     const pts = sortPts(want.get(s.code));
     out[s.key] = pts.length ? { points: pts, version } : { error: `BEA : série ${s.code} introuvable` };
   }
+  return out;
+}
+async function bea(list, ctx) {
+  const out = {};
+  const byFreq = {};
+  for (const s of list) (byFreq[s.freq === 'M' ? 'M' : 'Q'] ||= []).push(s);
+  await Promise.all(Object.entries(byFreq).map(async ([f, group]) => {
+    try { Object.assign(out, await beaFile(BEA_FILES[f], group, ctx)); }
+    catch (e) { group.forEach((s) => { out[s.key] = { error: 'BEA : ' + e.message }; }); }
+  }));
   return out;
 }
 

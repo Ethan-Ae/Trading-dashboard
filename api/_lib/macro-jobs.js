@@ -160,7 +160,9 @@ export async function runMacro({ sb, only = null, force = false, now = new Date(
       if (!m) { result.errors.push(`${s.key} : série absente de macro_series`); continue; }
       result.series++;
 
-      const pts = transformPoints(r.points, s.transform, s.freq).filter((p) => p.date >= minDate);
+      // scale : unité publiée → unité affichée (ex. millions → milliards)
+      const rawPts = s.scale ? r.points.map((p) => ({ ...p, value: p.value === null ? null : p.value * s.scale })) : r.points;
+      const pts = transformPoints(rawPts, s.transform, s.freq).filter((p) => p.date >= minDate);
       if (!pts.length) { result.errors.push(`${s.key} : aucune valeur calculable`); result.failed[s.key] = 'aucune valeur calculable'; continue; }
       const last = pts[pts.length - 1];
       // Date de publication « globale » (ex. ONS, Eurostat) : seulement pour le dernier point

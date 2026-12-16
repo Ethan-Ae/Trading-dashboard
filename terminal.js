@@ -1547,18 +1547,28 @@
   var PENDING = {};
   // Trous assumés (aucune source officielle gratuite réutilisable)
   var MISSING = {
-    USD: { sentiment: { fr: 'Confiance : Michigan, Conference Board et ISM sont sous licence payante', en: 'Confidence: Michigan, Conference Board and ISM are paid licences' } },
+    USD: { sentiment: { fr: 'Confiance : Michigan, Conference Board et ISM sont sous licence payante', en: 'Confidence: Michigan, Conference Board and ISM are paid licences' },
+           croissance: { fr: 'Balance commerciale (Census) : pas encore branchée', en: 'Trade balance (Census): not connected yet' } },
+    EUR: { croissance: { fr: 'Balance commerciale : la zone euro à 21 pays n’est pas encore publiée par Eurostat', en: 'Trade balance: the 21-country euro area is not yet published by Eurostat' } },
     GBP: { sentiment: { fr: 'Confiance : GfK et CBI sont sous licence payante', en: 'Confidence: GfK and CBI are paid licences' } },
-    CAD: { sentiment: { fr: 'Confiance : pas de source officielle mensuelle gratuite', en: 'Confidence: no free official monthly source' } },
+    CAD: { sentiment: { fr: 'Confiance : pas de source officielle mensuelle gratuite', en: 'Confidence: no free official monthly source' },
+           emploi: { fr: 'Salaires (Statistique Canada) : pas encore branchés', en: 'Wages (Statistics Canada): not connected yet' },
+           croissance: { fr: 'PIB mensuel et balance commerciale (Statistique Canada) : pas encore branchés', en: 'Monthly GDP and trade balance (Statistics Canada): not connected yet' } },
     AUD: { sentiment: { fr: 'Confiance : Westpac et NAB sont sous licence payante', en: 'Confidence: Westpac and NAB are paid licences' },
            croissance: { fr: 'Production industrielle : pas de série mensuelle à l’ABS', en: 'Industrial production: no monthly ABS series' } },
     CHF: { sentiment: { fr: 'Confiance : l’indice du SECO exige une autorisation écrite pour toute reproduction ; KOF et procure.ch sont sous licence', en: 'Confidence: SECO’s index requires written consent to reproduce; KOF and procure.ch are licensed' },
            croissance: { fr: 'PIB trimestriel : publié par le SECO, reproduction soumise à autorisation écrite', en: 'Quarterly GDP: published by SECO, reproduction requires written consent' } },
     JPY: { sentiment: { fr: 'Confiance : Tankan (BoJ) et confiance des ménages (Cabinet Office) pas encore branchés', en: 'Confidence: Tankan (BoJ) and consumer confidence (Cabinet Office) not connected yet' },
-           croissance: { fr: 'PIB trimestriel (Cabinet Office) : pas encore branché', en: 'Quarterly GDP (Cabinet Office): not connected yet' } },
+           emploi: { fr: 'Salaires (ministère du Travail) : pas encore branchés', en: 'Wages (Ministry of Labour): not connected yet' },
+           croissance: { fr: 'PIB trimestriel (Cabinet Office) et balance commerciale : pas encore branchés', en: 'Quarterly GDP (Cabinet Office) and trade balance: not connected yet' } },
     NZD: { sentiment: { fr: 'Confiance : ANZ, Westpac et NZIER sont sous licence payante', en: 'Confidence: ANZ, Westpac and NZIER are paid licences' },
            croissance: { fr: 'Production industrielle : pas de série officielle mensuelle', en: 'Industrial production: no official monthly series' } }
   };
+  // Séries affichées seulement, hors « Dynamique macro » (même liste que DISPLAY_ONLY dans api/_lib/macro-catalog.js)
+  var DISPLAY_ONLY = ['USD.pce_core', 'USD.ahe', 'EUR.hicp_serv', 'EUR.wages', 'GBP.cpi_serv', 'GBP.wages', 'GBP.trade',
+    'AUD.wpi', 'AUD.trade', 'JPY.cpi_core_core', 'NZD.lci'];
+  // Montants en milliards (unité « bn ») : symbole de la monnaie du pays
+  var CUR_SYM = { USD: '$', EUR: '€', GBP: '£', JPY: '¥', CHF: 'CHF', CAD: 'C$', AUD: 'A$', NZD: 'NZ$' };
 
   var cur = 'USD', cache = {}, loading = {}, errors = {};
   var isAdmin = false, adminCheckedFor = null, lastLog = null;
@@ -1572,9 +1582,14 @@
   function isNum(v){ return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)); }
   function safeUrl(u){ return /^https:\/\//i.test(u || '') ? u : null; }
 
-  function fmtVal(v, unit, signed){
+  function fmtVal(v, unit, signed, c){
     if(!isNum(v)) return '—';
     var n = Number(v);
+    if(unit === 'bn'){
+      var b = Math.abs(n).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      var sym = CUR_SYM[c || cur] || '';
+      return (n < 0 ? '−' : (n > 0 ? '+' : '')) + b + lbl(' Md', ' bn') + (sym ? ' ' + sym : '');
+    }
     if(unit === 'k'){
       var r = Math.round(n);
       return (r > 0 ? '+' : (r < 0 ? '−' : '')) + Math.abs(r).toLocaleString(locale()) + ' k';
@@ -1645,10 +1660,10 @@
   function spark2yTip(s, w){
     if(w.pts.length < 2) return '';
     var unit = s.unit || '%';
-    var signed = unit === 'k' || (s.transform && s.transform !== 'level') || /\b(a\/a|t\/t)\b/.test(s.name || '');
+    var signed = unit === 'k' || unit === 'bn' || (s.transform && s.transform !== 'level') || /\b(a\/a|t\/t)\b/.test(s.name || '');
     var vals = w.pts.map(function(p){ return Number(p.value); });
     return (w.full ? lbl('2 ans', '2 years') : lbl('Depuis ', 'Since ') + fmtPeriod(w.pts[0].period_date, s.frequency)) +
-      ' · min ' + fmtVal(Math.min.apply(null, vals), unit, signed) + ' · max ' + fmtVal(Math.max.apply(null, vals), unit, signed);
+      ' · min ' + fmtVal(Math.min.apply(null, vals), unit, signed, s.currency) + ' · max ' + fmtVal(Math.max.apply(null, vals), unit, signed, s.currency);
   }
   function spark(pts, cls, W, H){
     if(!pts || pts.length < 2) return '<span class="cb-muted">—</span>';
@@ -1680,7 +1695,7 @@
     var last = pts[pts.length - 1], prev = pts[pts.length - 2];
     var unit = s.unit || '%';
     // Variations (a/a, t/t, écarts) signées ; niveaux (taux de chômage, indices) non signés
-    var signed = unit === 'k' || (s.transform && s.transform !== 'level') || /\b(a\/a|t\/t)\b/.test(s.name || '');
+    var signed = unit === 'k' || unit === 'bn' || (s.transform && s.transform !== 'level') || /\b(a\/a|t\/t)\b/.test(s.name || '');
     // Sens comparé sur les valeurs telles qu'affichées (1 décimale, entier pour « k »)
     var rnd = function(v){ return unit === 'k' ? Math.round(Number(v)) : Math.round(Number(v) * 10) / 10; };
     var dir = (last && prev) ? (rnd(last.value) > rnd(prev.value) ? 1 : (rnd(last.value) < rnd(prev.value) ? -1 : 0)) : 0;
@@ -1692,10 +1707,12 @@
     var w2 = last2y(pts), tip = spark2yTip(s, w2);
     var url = safeUrl(s.source_url);
     return '<tr>' +
-      '<td class="mc-name">' + esc(lbl(s.name, s.name_en || s.name)) + '</td>' +
-      '<td class="num mono mc-last">' + (last ? fmtVal(last.value, unit, signed) : '<span class="cb-muted mc-wait">' + lbl('En attente', 'Pending') + '</span>') + '</td>' +
-      '<td class="num mono cb-muted">' + (prev ? fmtVal(prev.value, unit, signed) : '—') + '</td>' +
-      '<td class="mc-trend ' + tone + '" title="' + esc(prev ? lbl('Précédente : ', 'Previous: ') + fmtVal(prev.value, unit, signed) : '') + '">' + (last && prev ? arrow : '') + '</td>' +
+      '<td class="mc-name">' + esc(lbl(s.name, s.name_en || s.name)) +
+        // Mention réservée à l'admin (la Dynamique macro est admin uniquement)
+        (isAdmin && DISPLAY_ONLY.indexOf(s.series_key) >= 0 ? ' <span class="mc-tag" title="' + esc(lbl('Affichée seulement : n’entre pas dans le score Dynamique macro', 'Display only: not part of the Macro dynamics score')) + '">' + lbl('hors score', 'not scored') + '</span>' : '') + '</td>' +
+      '<td class="num mono mc-last">' + (last ? fmtVal(last.value, unit, signed, c) : '<span class="cb-muted mc-wait">' + lbl('En attente', 'Pending') + '</span>') + '</td>' +
+      '<td class="num mono cb-muted">' + (prev ? fmtVal(prev.value, unit, signed, c) : '—') + '</td>' +
+      '<td class="mc-trend ' + tone + '" title="' + esc(prev ? lbl('Précédente : ', 'Previous: ') + fmtVal(prev.value, unit, signed, c) : '') + '">' + (last && prev ? arrow : '') + '</td>' +
       '<td title="' + esc(tip) + '">' + spark(w2.pts, tone) + '</td>' +
       '<td class="mono">' + (last ? fmtPeriod(last.period_date, s.frequency) : '—') + '</td>' +
       '<td class="mono"' + (pubTip ? ' title="' + esc(pubTip) + '"' : '') + '>' + (pub ? esc(pub) + (pubTip ? '<span class="cb-muted">*</span>' : '') : '<span class="cb-muted">—</span>') + '</td>' +
@@ -1899,11 +1916,11 @@
   // Lecture seule pour la Vue d'ensemble : valeur, précédente et flèche (mêmes règles que le tableau)
   function rowParts(s, last, prev){
     var unit = s.unit || '%';
-    var signed = unit === 'k' || (s.transform && s.transform !== 'level') || /\b(a\/a|t\/t)\b/.test(s.name || '');
+    var signed = unit === 'k' || unit === 'bn' || (s.transform && s.transform !== 'level') || /\b(a\/a|t\/t)\b/.test(s.name || '');
     var rnd = function(v){ return unit === 'k' ? Math.round(Number(v)) : Math.round(Number(v) * 10) / 10; };
     var dir = (last && prev) ? (rnd(last.value) > rnd(prev.value) ? 1 : (rnd(last.value) < rnd(prev.value) ? -1 : 0)) : 0;
     var good = Number(s.good) || 0;
-    return { val: fmtVal(last.value, unit, signed), prev: prev ? fmtVal(prev.value, unit, signed) : '—',
+    return { val: fmtVal(last.value, unit, signed, s.currency), prev: prev ? fmtVal(prev.value, unit, signed, s.currency) : '—',
       tone: !dir ? 'flat' : (good === 0 ? 'neutral' : (dir * good > 0 ? 'pos' : 'neg')),
       arrow: prev ? (dir > 0 ? '▲' : (dir < 0 ? '▼' : '＝')) : '', period: fmtPeriod(last.period_date, s.frequency),
       flag: (CURS.filter(function(c){ return c.cur === s.currency; })[0] || {}).flag || '' };

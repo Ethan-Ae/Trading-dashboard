@@ -320,6 +320,7 @@ body:not([data-space="markets"]) #admin-alerts-bar { display: none !important; }
 .mc-wait { font-weight: 500; font-size: .74rem; font-family: inherit; }
 .mc-table td { padding-top: 9px; padding-bottom: 9px; }
 .mc-name { color: var(--text); font-weight: 500; }
+.mc-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; font-size: .66rem; font-weight: 500; color: var(--text3); border: 1px solid var(--border, rgba(255,255,255,.12)); vertical-align: 1px; white-space: nowrap; }
 .mc-last { font-weight: 700; font-size: .9rem; }
 .mc-trend { width: 22px; text-align: center; font-size: .72rem; }
 .mc-trend.pos { color: var(--green); }
