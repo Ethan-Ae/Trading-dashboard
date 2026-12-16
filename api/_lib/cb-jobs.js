@@ -90,6 +90,7 @@ export function mergeOfficial(cur, code, bis, off, prev) {
     rate_source_url: bisPage(code),
     last_change_date: bis.lastChangeDate, last_change_bps: bis.lastChangeBps,
   };
+  if (off && off.confirm_only) return confirmOnly(base, bis, off);
   if (!off) {
     // Source officielle indisponible : on garde la dernière valeur officielle valide
     // tant que la BIS ne l'a pas rattrapée.
@@ -100,6 +101,13 @@ export function mergeOfficial(cur, code, bis, off, prev) {
         rate_as_of: prev.rate_as_of, rate_source: prev.rate_source, rate_source_url: prev.rate_source_url || base.rate_source_url,
         last_change_date: prev.last_change_date, last_change_bps: prev.last_change_bps,
       } };
+    }
+    // Confirmation seule (BoJ) momentanément indisponible : date de décision et
+    // lien officiels déjà affichés conservés tant qu'ils collent au changement BIS.
+    if (prev && prev.rate_source === 'bis' && /^https:\/\/www\.boj\.or\.jp\//.test(prev.rate_source_url || '')
+        && same(prev.rate, bis.rate) && prev.last_change_date && bis.lastChangeDate
+        && prev.last_change_date <= bis.lastChangeDate && dayDiff(bis.lastChangeDate, prev.last_change_date) <= BIS_TRUST_DAYS) {
+      return { status: 'kept', row: { ...base, last_change_date: prev.last_change_date, rate_source_url: prev.rate_source_url } };
     }
     return { status: 'bis', row: base };
   }
@@ -125,6 +133,27 @@ export function mergeOfficial(cur, code, bis, off, prev) {
     rate_as_of: off.date, rate_source: off.source, rate_source_url: off.url,
     last_change_date: off.date, last_change_bps: bps,
   } };
+}
+
+// Source « confirmation seule » (BoJ) : le niveau reste TOUJOURS celui de la BIS.
+//  - changement vu par la BIS (date d'effet) ≤ 10 jours après une décision officielle
+//    « Change in the Guideline… » → date de la décision + lien vers le communiqué ;
+//  - dernière décision = pause postérieure au dernier changement BIS → lien vers ce
+//    communiqué (« confirmé par le communiqué officiel ») ;
+//  - dernière décision = changement pas encore publié par la BIS → rien n'est
+//    confirmé (statut « pending », lien BIS conservé).
+export function confirmOnly(base, bis, off) {
+  const row = { ...base };
+  const decs = [...(off.decisions || [])].sort((a, b) => (a.date < b.date ? 1 : -1));
+  const lc = bis.lastChangeDate;
+  const matched = lc ? decs.find((d) => d.change && d.date <= lc && dayDiff(lc, d.date) <= BIS_TRUST_DAYS) : null;
+  if (matched) { row.last_change_date = matched.date; row.rate_source_url = matched.url; }
+  const last = decs[0];
+  if (last && last !== matched && (!lc || last.date > lc)) {
+    if (last.change) return { status: 'pending', row: { ...row, rate_source_url: base.rate_source_url } };
+    row.rate_source_url = last.url;
+  }
+  return { status: 'bis', row };
 }
 
 // État des sources (affiché dans « Modifier ») : app_settings[SOURCES_KEY]
@@ -166,7 +195,12 @@ export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {})
     // 2) Source officielle (erreur non bloquante)
     let off = null;
     if (OFFICIAL[cur]) {
-      try { off = await fetchOfficial(cur, fetchImpl); st.official_date = off.date; st.official_rate = off.rate; st.official_url = off.url; }
+      try {
+        off = await fetchOfficial(cur, fetchImpl, now);
+        st.official_date = off.date; st.official_url = off.url;
+        if (off.rate !== null && off.rate !== undefined) st.official_rate = off.rate;
+        if (off.confirm_only) st.official_mode = 'confirm';
+      }
       catch (e) { errors.push(`${cur} ${b.bank} (officiel) : ${e.message}`); st.state = 'error'; st.official = 'error'; st.official_error = e.message; }
     }
     // 3) Fusion + garde-fous

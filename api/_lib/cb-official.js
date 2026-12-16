@@ -7,11 +7,16 @@
 //   CAD  BoC   flux RSS des communiqués (« … policy rate … to 2¾% »)
 //   NZD  RBNZ  flux RSS des actualités (« OCR increased … to 3% »)
 //   EUR  BCE   API de données officielle (taux de la facilité de dépôt)
-//   JPY, AUD : pas encore de source officielle → BIS uniquement.
+//   JPY  BoJ   liste officielle des communiqués de l'année (HTML) → date de la
+//              décision + lien. CONFIRMATION SEULE : les communiqués sont en PDF
+//              (taux illisible proprement) → le niveau reste celui de la BIS.
+//   AUD  RBA   site bloqué aux robots (403 Akamai, flux RSS et CSV compris) → BIS.
 //
 //  Chaque lecteur renvoie la DERNIÈRE décision publiée :
 //    { date: 'AAAA-MM-JJ', rate, rate_upper|null, url, source }
 //  (pause comprise : le niveau est toujours lu dans le texte officiel).
+//  Exception « confirmation seule » (BoJ) : { date, rate: null, confirm_only: true,
+//    decisions: [{ date, url, change }] } — jamais de niveau proposé.
 // ════════════════════════════════════════════════════════════════
 
 const UA = 'Mozilla/5.0 (compatible; rates-dashboard/1.0)';
@@ -161,10 +166,46 @@ async function ecb(fetchImpl) {
   return { date, rate, rate_upper: null, url: ECB_RATES_PAGE, source: 'ecb' };
 }
 
-export const OFFICIAL = { USD: fed, GBP: boe, CHF: snb, CAD: boc, NZD: rbnz, EUR: ecb };
-export const OFFICIAL_SOURCES = ['fed', 'boe', 'snb', 'boc', 'rbnz', 'ecb'];
+// ── BoJ ── « Statements on Monetary Policy » de l'année (page HTML) :
+//    lignes <td>Sept. 18, 2026</td><td><a href="…">Change in the Guideline …</a></td>
+//    Décisions = « Statement on Monetary Policy » (pause) ou « Change in the
+//    Guideline for Money Market Operations » (changement) ; « (Reference) » ignoré.
+const BOJ_BASE = 'https://www.boj.or.jp';
+const bojListUrl = (y) => `${BOJ_BASE}/en/mopo/mpmdeci/state_${y}/index.htm`;
 
-export async function fetchOfficial(cur, fetchImpl = fetch) {
+export function parseBojStatements(html) {
+  const out = [];
+  for (const tr of String(html).match(/<tr\b[\s\S]*?<\/tr>/gi) || []) {
+    const tds = [...tr.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((x) => x[1]);
+    if (tds.length < 2) continue;
+    const d = /^([A-Za-z]{3,9})\.?\s+(\d{1,2}),\s*(\d{4})$/.exec(decode(tds[0].replace(/<[^>]+>/g, ' ')));
+    const a = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(tds[1]);
+    if (!d || !a || !MONTHS[d[1].slice(0, 3).toLowerCase()]) continue;
+    const title = decode(a[2].replace(/<[^>]+>/g, ' ')).replace(/\s*\[(?:PDF|HTML)[^\]]*\]\s*$/i, '');
+    if (/^\(Reference\)/i.test(title)) continue;
+    const change = /^Change in the Guideline for Money Market Operations$/i.test(title);
+    if (!change && !/^Statement on Monetary Policy$/i.test(title)) continue;
+    const href = a[1].startsWith('http') ? a[1].replace(/^http:/, 'https:') : BOJ_BASE + (a[1].startsWith('/') ? '' : '/') + a[1];
+    out.push({ date: `${d[3]}-${pad(MONTHS[d[1].slice(0, 3).toLowerCase()])}-${pad(d[2])}`, url: href, change, title });
+  }
+  return out.sort(latestFirst);
+}
+
+async function boj(fetchImpl, now = new Date()) {
+  const y = now.getUTCFullYear();
+  const cur = parseBojStatements(await fetchText(fetchImpl, bojListUrl(y)));   // année en cours : requise
+  let prev = [];
+  try { prev = parseBojStatements(await fetchText(fetchImpl, bojListUrl(y - 1))); } catch { /* année précédente : facultative */ }
+  const decisions = [...cur, ...prev].sort(latestFirst);
+  if (!decisions.length) throw new Error('aucune décision lisible dans la liste des communiqués');
+  const last = decisions[0];
+  return { date: last.date, rate: null, rate_upper: null, url: last.url, source: 'boj', confirm_only: true, decisions };
+}
+
+export const OFFICIAL = { USD: fed, GBP: boe, CHF: snb, CAD: boc, NZD: rbnz, EUR: ecb, JPY: boj };
+export const OFFICIAL_SOURCES = ['fed', 'boe', 'snb', 'boc', 'rbnz', 'ecb'];   // sources pouvant fixer le taux (BoJ : confirmation seule)
+
+export async function fetchOfficial(cur, fetchImpl = fetch, now = new Date()) {
   const fn = OFFICIAL[cur];
-  return fn ? fn(fetchImpl) : null;
+  return fn ? fn(fetchImpl, now) : null;
 }
