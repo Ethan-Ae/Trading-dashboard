@@ -3052,7 +3052,7 @@
       var fh = freshHtml();
       if(fr.getAttribute('data-k') !== fh){ fr.innerHTML = fh; fr.setAttribute('data-k', fh); if(window.freshRefresh) window.freshRefresh(); }
     }
-    grid.innerHTML = cbBlock() + cotBlock() + mdBlock() + macroBlock();
+    grid.innerHTML = (window.rsBlock ? window.rsBlock() : '') + cbBlock() + cotBlock() + mdBlock() + macroBlock();   // rsBlock : risk.js
     if(isActive('page-mk-overview')){ tvTicker(); tvHeat(); }
   }
 
@@ -3060,6 +3060,7 @@
     if(window.cbEnsure) window.cbEnsure();
     if(window.cotEnsure) window.cotEnsure();
     if(window.mdEnsure) window.mdEnsure();
+    if(window.rsEnsure) window.rsEnsure();   // Climat de marché (risk.js)
     loadMacro(false);
     render();
     tvTicker(); tvHeat();

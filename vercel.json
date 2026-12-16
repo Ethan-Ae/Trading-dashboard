@@ -7,6 +7,7 @@
     {"path": "/api/cron/cb-rates", "schedule": "20 * * * *"},
     {"path": "/api/cron/cot", "schedule": "0 8 * * 6"},
     {"path": "/api/cron/cb-calendar", "schedule": "10 6 1 * *"},
-    {"path": "/api/cron/macro", "schedule": "35 * * * *"}
+    {"path": "/api/cron/macro", "schedule": "35 * * * *"},
+    {"path": "/api/cron/risk", "schedule": "15 7,17 * * 1-5"}
   ]
 }

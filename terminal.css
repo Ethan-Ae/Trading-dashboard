@@ -589,3 +589,35 @@ body:not(.ss-allowed) .topbar .nav-pill[data-mk-page="mk-season"] { display: non
 .ss-dtable thead th { color: var(--text3); font-weight: 600; }
 .ss-dtable tbody th { text-align: left; color: var(--text2); font-weight: 600; }
 #page-mk-season .cb-source a { color: var(--orange); }
+
+/* ── Climat de marché (risk.js) — indicateur maison risk-on / risk-off ─────── */
+.rs-card { grid-column: 1 / -1; }
+.rs-tag { font-size: .66rem; font-weight: 600; color: var(--text3); text-transform: none; letter-spacing: 0; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--sep); border-radius: 10px; }
+.rs-asof { font-size: .72rem; font-weight: 500; color: var(--text3); text-transform: none; letter-spacing: 0; }
+.rs-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.rs-arrow { font-size: 1.3rem; line-height: 1; }
+.rs-zone { font-size: 1.05rem; font-weight: 700; }
+.rs-score { font-size: 1.05rem; font-weight: 700; }
+.rs-week { font-size: .8rem; color: var(--text2); }
+.rs-on { color: var(--green); } .rs-off { color: var(--red); } .rs-mid { color: var(--text2); }
+.rs-gauge { display: flex; align-items: center; gap: 8px; margin: 10px 0 8px; }
+.rs-g-end { font-size: .68rem; color: var(--text3); white-space: nowrap; }
+.rs-g-bar { position: relative; flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(255,69,58,.55), rgba(255,255,255,.08) 37.5%, rgba(255,255,255,.08) 62.5%, rgba(48,209,88,.55)); }
+.rs-g-mark { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--bg2); }
+.rs-sent { font-size: .84rem; line-height: 1.45; color: var(--text2); }
+.rs-stale { margin-top: 6px; font-size: .76rem; color: var(--orange); }
+.rs-det { margin-top: 10px; }
+.rs-det summary { cursor: pointer; font-size: .78rem; font-weight: 600; color: var(--orange); }
+.rs-det .ov-table-wrap { margin-top: 8px; }
+.rs-table td:first-child { white-space: normal; min-width: 170px; }
+.rs-miss td { opacity: .75; }
+.rs-sp-wrap { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.rs-sp-t { font-size: .68rem; color: var(--text3); text-transform: uppercase; letter-spacing: .04em; }
+.rs-spark { flex: 1; height: 56px; min-width: 0; }
+.rs-sp-on { fill: rgba(48,209,88,.07); } .rs-sp-off { fill: rgba(255,69,58,.07); }
+.rs-sp-0 { stroke: var(--sep); stroke-width: 1; }
+.rs-sp-l { fill: none; stroke: var(--orange); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.rs-method { margin: 8px 0 0; font-size: .74rem; line-height: 1.45; color: var(--text3); }
+.rs-admin { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; }
+.rs-admin .cb-check { margin-top: 0; }
+.rs-credit a { color: var(--text2); }
