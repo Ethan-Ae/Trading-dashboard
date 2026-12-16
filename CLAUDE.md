@@ -22,14 +22,23 @@
 - Toujours présenter un plan (fichiers touchés, migration éventuelle, comportement)
   et **attendre l'OK explicite de l'utilisateur avant d'écrire du code**.
 
-## 🧪 Tests en prod : compte admin ou compte client
+## 🧪 Tests : preview locale, sans connexion de l'utilisateur
 
-- **Changement d'affichage visible par tous** (mise en page, libellés, graphiques,
-  traduction…) : un test avec le **compte admin** de l'utilisateur suffit. Ne pas lui
-  demander de se connecter en client.
-- **Changement qui touche à la visibilité** (données réservées à l'admin, licences,
-  accès payant / Premium, essai) : tester **aussi** avec un compte client (non admin),
-  et ce n'est que dans ce cas qu'on demande à l'utilisateur de se connecter en client.
+- **Ne jamais demander à l'utilisateur de se connecter ou de se déconnecter** dans le
+  panneau Browser, et **ne jamais lui demander de saisir un mot de passe**.
+- **Les tests se font en preview locale** (serveur statique, port 5173) avec des
+  **sessions simulées admin / client** : remplacer `sb.auth.getSession` par une fausse
+  session et intercepter `fetch` des endpoints `api/` pour renvoyer une réponse admin
+  ou non admin, puis vérifier l'affichage (styles calculés, contenu).
+- **En prod, vérifier seulement que le nouveau code est servi** :
+  - les fichiers servis contiennent bien le nouveau code ;
+  - le déploiement Vercel est terminé et en succès ;
+  - les endpoints `api/` appelés sans jeton renvoient 401.
+  Si le panneau Browser est **déjà** connecté, on peut l'utiliser pour regarder.
+- **Seule exception** : un changement qui touche à la **sécurité** ou à la
+  **visibilité de données sous licence**. Dans ce cas, **demander d'abord** à
+  l'utilisateur s'il veut faire le test lui-même, et accepter un « non » (on s'en tient
+  alors aux tests ci-dessus).
 
 ## 📁 Dossier de travail
 
