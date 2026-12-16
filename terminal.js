@@ -993,14 +993,40 @@
     return '<span class="pos-ext ' + (hi ? 'hi' : 'lo') + '" title="' + esc(tip) + '">' +
       extLabel(st) + '</span>';
   }
-  function barRow(cat, st){
+  // ── Mini-courbe 2 ans du % long (échelle FIXE 0–100 %, trait pointillé à 50 %) ─
+  var SPARK_DAYS = 2 * 365 + 1;
+  function sparkHtml(rows, cat){
+    if(!rows || !rows.length) return '<span class="pos-spark-none cb-muted">—</span>';
+    var t1 = utc(rows[rows.length - 1].report_date), t0 = t1 - SPARK_DAYS * 86400000;
+    var pts = [];
+    rows.forEach(function(r){
+      var t = utc(r.report_date); if(t === null || t < t0 || t > t1) return;
+      var v = pctOf(r, cat); if(v !== null) pts.push({ t: t, v: v });
+    });
+    if(pts.length < 2) return '<span class="pos-spark-none cb-muted">—</span>';
+    var W = 84, H = 26, P = 2;
+    var span = Math.max(1, pts[pts.length - 1].t - pts[0].t);
+    var x = function(t){ return P + (t - pts[0].t) * (W - 2 * P) / span; };
+    var y = function(v){ return P + (100 - Math.max(0, Math.min(100, v))) * (H - 2 * P) / 100; };
+    var d = pts.map(function(p, i){ return (i ? 'L' : 'M') + x(p.t).toFixed(1) + ' ' + y(p.v).toFixed(1); }).join('');
+    var vals = pts.map(function(p){ return p.v; });
+    var full = pts[0].t - t0 <= 21 * 86400000;   // historique complet (à 3 semaines près)
+    var tip = (full ? lbl('% long sur 2 ans', '% long over 2 years') : lbl('% long depuis le ', '% long since ') + fmtDay(pts[0].t)) +
+      lbl(' (échelle 0–100 %, pointillé = 50 %) · min ', ' (0–100% scale, dotted = 50%) · min ') + pctTxt(Math.min.apply(null, vals)) +
+      ' · max ' + pctTxt(Math.max.apply(null, vals));
+    var last = pts[pts.length - 1];
+    return '<span class="pos-spark-w" title="' + esc(tip) + '"><svg class="mc-spark pos-spark" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="' + esc(tip) + '">' +
+      '<line x1="0" x2="' + W + '" y1="' + y(50).toFixed(1) + '" y2="' + y(50).toFixed(1) + '" class="mc-zero"/>' +
+      '<path d="' + d + '"/><circle cx="' + x(last.t).toFixed(1) + '" cy="' + y(last.v).toFixed(1) + '" r="2"/></svg></span>';
+  }
+  function barRow(cat, st, rows){
     var name = '<span class="pos-lbl" title="' + esc(lbl(cat.frLong, cat.enLong)) + '">' + esc(lbl(cat.fr, cat.en)) + '</span>';
     if(!st) return '<div class="pos-row">' + name + '<span class="pos-none cb-muted">' + lbl('Pas de données', 'No data') + '</span></div>';
     var w = Math.max(0, Math.min(100, st.v));
     return '<div class="pos-row">' + name +
       '<div class="pos-bar" role="img" aria-label="' + esc(pctTxt(st.v) + ' long / ' + pctTxt(100 - st.v) + ' short') + '"><i style="width:' + w.toFixed(1) + '%"></i></div>' +
       '<span class="pos-pct mono"><b class="up">' + pctTxt(st.v) + ' long</b> / <b class="down">' + pctTxt(100 - st.v) + ' short</b></span>' +
-      chgHtml(st.d) + extHtml(st) + '</div>';
+      chgHtml(st.d) + sparkHtml(rows, cat) + extHtml(st) + '</div>';
   }
 
   // ── Rendu : une carte par devise ───────────────────────────────────────────
@@ -1041,7 +1067,7 @@
         lbl('Rapport du ', 'Report of ') + fmtDate(r.report_date) + '</span></div>';
       CATS.forEach(function(cat){
         if(!cat.bar || (cat.tff && !hasTff)) return;
-        h += barRow(cat, catStat(s, cat));
+        h += barRow(cat, catStat(s, cat), s);
       });
       h += '<button type="button" class="pos-det-btn" data-cot-det="' + c.cur + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
         '<span class="pos-caret">' + (open ? '▾' : '▸') + '</span> ' + lbl('Détails', 'Details') + '</button>';
@@ -1051,8 +1077,8 @@
     h += '</div>';
     h += '<div class="cb-source">' + lbl('Source : CFTC (Commitments of Traders, futures) · publié le ', 'Source: CFTC (Commitments of Traders, futures) · published ') +
       '<span class="mono">' + pubDate(latestAll) + '</span> · ' + lbl('positions au ', 'positions as of ') + '<span class="mono">' + fmtDate(latestAll) + '</span> · ' +
-      lbl('% long = longs ÷ (longs + shorts) · extrême = % long dans les 10 % les plus hauts ou bas des 3 dernières années · « Détails » : contrats et historique',
-          '% long = longs ÷ (longs + shorts) · extreme = % long in the top or bottom 10% of the last 3 years · “Details”: contracts and history') + '</div>';
+      lbl('% long = longs ÷ (longs + shorts) · courbe : % long sur 2 ans (échelle 0–100 %, pointillé = 50 %) · extrême = % long dans les 10 % les plus hauts ou bas des 3 dernières années · « Détails » : contrats et historique',
+          '% long = longs ÷ (longs + shorts) · line: % long over 2 years (0–100% scale, dotted = 50%) · extreme = % long in the top or bottom 10% of the last 3 years · “Details”: contracts and history') + '</div>';
     if(!hasTff) h += '<div class="cb-source"><b>' + lbl('Données TFF indisponibles (migration 006 non exécutée).', 'TFF data unavailable (migration 006 not run).') + '</b></div>';
     destroyCharts();
     body.innerHTML = h;
@@ -1419,13 +1445,13 @@
 //  Lecture : macro_series + macro_observations + data_fetch_log (RLS : connectés).
 //  Écriture : uniquement /api/cron/macro (serveur : cron Vercel ou compte admin).
 //  Un onglet par devise ; par indicateur : dernière valeur, précédente, flèche,
-//  mini-graphique 6 ans, période, date de publication, lien « Source ».
+//  mini-graphique 2 ans, période, date de publication, lien « Source ».
 // ═════════════════════════════════════════════════════════════════════════════
 (function(){
   'use strict';
 
   var API_ADMIN = '/api/admin/central-banks';    // GET → { admin } (vérifié côté serveur)
-  var YEARS = 6;
+  var YEARS = 3;   // lecture depuis le 1er janvier d'il y a 3 ans : couvre toujours les 2 ans de la mini-courbe
   var CURS = [
     { cur: 'USD', flag: '🇺🇸', fr: 'États-Unis',          en: 'United States' },
     { cur: 'EUR', flag: '🇪🇺', fr: 'Zone euro',           en: 'Euro area' },
@@ -1531,9 +1557,27 @@
   }
 
   // ── Mini-graphique (SVG) ───────────────────────────────────────────────────
-  function spark(pts, cls){
-    if(pts.length < 2) return '<span class="cb-muted">—</span>';
-    var W = 132, H = 30, P = 2;
+  // 2 dernières années d'une série (période ≥ dernière période − 2 ans)
+  // full = l'historique chargé remonte au moins à cette date (sinon : « depuis … »)
+  function last2y(pts){
+    if(!pts || !pts.length) return { pts: [], full: false };
+    var lp = String(pts[pts.length - 1].period_date || '');
+    var m = /^(\d{4})(-.*)$/.exec(lp);
+    if(!m) return { pts: pts.slice(), full: false };
+    var cut = (Number(m[1]) - 2) + m[2];
+    return { pts: pts.filter(function(p){ return String(p.period_date) >= cut; }), full: String(pts[0].period_date) <= cut };
+  }
+  function spark2yTip(s, w){
+    if(w.pts.length < 2) return '';
+    var unit = s.unit || '%';
+    var signed = unit === 'k' || (s.transform && s.transform !== 'level') || /\b(a\/a|t\/t)\b/.test(s.name || '');
+    var vals = w.pts.map(function(p){ return Number(p.value); });
+    return (w.full ? lbl('2 ans', '2 years') : lbl('Depuis ', 'Since ') + fmtPeriod(w.pts[0].period_date, s.frequency)) +
+      ' · min ' + fmtVal(Math.min.apply(null, vals), unit, signed) + ' · max ' + fmtVal(Math.max.apply(null, vals), unit, signed);
+  }
+  function spark(pts, cls, W, H){
+    if(!pts || pts.length < 2) return '<span class="cb-muted">—</span>';
+    W = W || 132; H = H || 30; var P = 2;
     var vals = pts.map(function(p){ return Number(p.value); });
     var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
     if(mx === mn){ mx += 1; mn -= 1; }
@@ -1570,15 +1614,14 @@
     var arrow = dir > 0 ? '▲' : (dir < 0 ? '▼' : '＝');
     var pub = last ? (fmtDay(last.released_at) || fmtDay(last.first_seen_at)) : null;
     var pubTip = last && !last.released_at && last.first_seen_at ? lbl('Date à laquelle la valeur a été collectée (la source ne publie pas d’heure)', 'Date the value was collected (the source gives no release time)') : '';
-    var vals = pts.map(function(p){ return Number(p.value); });
-    var tip = pts.length ? lbl('6 ans · min ', '6 years · min ') + fmtVal(Math.min.apply(null, vals), unit, signed) + ' · max ' + fmtVal(Math.max.apply(null, vals), unit, signed) : '';
+    var w2 = last2y(pts), tip = spark2yTip(s, w2);
     var url = safeUrl(s.source_url);
     return '<tr>' +
       '<td class="mc-name">' + esc(lbl(s.name, s.name_en || s.name)) + '</td>' +
       '<td class="num mono mc-last">' + (last ? fmtVal(last.value, unit, signed) : '<span class="cb-muted mc-wait">' + lbl('En attente', 'Pending') + '</span>') + '</td>' +
       '<td class="num mono cb-muted">' + (prev ? fmtVal(prev.value, unit, signed) : '—') + '</td>' +
       '<td class="mc-trend ' + tone + '" title="' + esc(prev ? lbl('Précédente : ', 'Previous: ') + fmtVal(prev.value, unit, signed) : '') + '">' + (last && prev ? arrow : '') + '</td>' +
-      '<td title="' + esc(tip) + '">' + spark(pts, tone) + '</td>' +
+      '<td title="' + esc(tip) + '">' + spark(w2.pts, tone) + '</td>' +
       '<td class="mono">' + (last ? fmtPeriod(last.period_date, s.frequency) : '—') + '</td>' +
       '<td class="mono"' + (pubTip ? ' title="' + esc(pubTip) + '"' : '') + '>' + (pub ? esc(pub) + (pubTip ? '<span class="cb-muted">*</span>' : '') : '<span class="cb-muted">—</span>') + '</td>' +
       '<td>' + (url ? '<a class="cb-src" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + lbl('Source', 'Source') + '</a>' : '') + '</td>' +
@@ -1618,7 +1661,7 @@
       '<th class="num">' + lbl('Dernière', 'Latest') + '</th>' +
       '<th class="num">' + lbl('Précédente', 'Previous') + '</th>' +
       '<th></th>' +
-      '<th>' + lbl('6 ans', '6 years') + '</th>' +
+      '<th>' + lbl('2 ans', '2 years') + '</th>' +
       '<th>' + lbl('Période', 'Period') + '</th>' +
       '<th>' + lbl('Publié le', 'Released') + '</th>' +
       '<th></th>' +
@@ -1791,6 +1834,11 @@
       flag: (CURS.filter(function(c){ return c.cur === s.currency; })[0] || {}).flag || '' };
   }
   window.mcRowParts = rowParts;
+  // Mini-courbe 2 ans pour la Vue d'ensemble (mêmes règles que le tableau) ; tone = couleur de la flèche
+  window.mcSpark2y = function(s, pts, tone){
+    var w = last2y(pts || []);
+    return { html: spark(w.pts, tone || 'flat', 84, 22), tip: spark2yTip(s, w) };
+  };
   window.mcSelect = select;
   window.mcOnShow = onShow;
   window.mcRender = render;
@@ -2864,7 +2912,7 @@
             if(!last) return;
             var pub = last.released_at || last.first_seen_at;
             if(!pub || Date.parse(pub) < Date.parse(since)) return;     // la dernière valeur n'est pas récente
-            out.push({ s: series[id], last: last, prev: pts[pts.length - 2] || null, pub: pub });
+            out.push({ s: series[id], last: last, prev: pts[pts.length - 2] || null, pub: pub, pts: pts });
           });
         }
       }
@@ -2952,6 +3000,11 @@
     return card('ov-md', 'mk-macro', lbl('Dynamique macro', 'Macro dynamics'), body, d.dateTxt ? lbl('Scores au ', 'Scores as of ') + '<span class="mono">' + esc(d.dateTxt) + '</span>' : '');
   }
 
+  function sparkTd(x, tone){
+    var sp = window.mcSpark2y ? window.mcSpark2y(x.s, x.pts, tone) : null;
+    if(!sp) return '<td class="ov-spark"><span class="cb-muted">—</span></td>';
+    return '<td class="ov-spark"' + (sp.tip ? ' title="' + esc(sp.tip) + '"' : '') + '>' + sp.html + '</td>';
+  }
   function macroBlock(){
     var body;
     if(macroErr) body = FAILED();
@@ -2960,13 +3013,13 @@
     else if(!window.mcRowParts) body = FAILED();
     else {
       body = '<div class="ov-table-wrap"><table class="ov-table"><thead><tr><th>' + lbl('Série', 'Series') + '</th><th class="num">' + lbl('Valeur', 'Value') + '</th>' +
-        '<th class="num">' + lbl('Préc.', 'Prev.') + '</th><th></th><th>' + lbl('Publiée', 'Released') + '</th></tr></thead><tbody>' +
+        '<th class="num">' + lbl('Préc.', 'Prev.') + '</th><th></th><th class="ov-spark-th">' + lbl('2 ans', '2 years') + '</th><th>' + lbl('Publiée', 'Released') + '</th></tr></thead><tbody>' +
         macro.slice(0, MACRO_MAX).map(function(x){
           var p = window.mcRowParts(x.s, x.last, x.prev);
           return '<tr data-ov-mc="' + esc(x.s.currency) + '"><td class="mc-name"><span class="cb-flag">' + p.flag + '</span>' + esc(lbl(x.s.name, x.s.name_en || x.s.name)) +
             ' <span class="cb-muted">· ' + esc(p.period) + '</span></td>' +
             '<td class="num mono mc-last">' + p.val + '</td><td class="num mono cb-muted">' + p.prev + '</td>' +
-            '<td class="mc-trend ' + p.tone + '">' + p.arrow + '</td><td class="mono cb-muted">' + esc(fmtDay(x.pub)) + '</td></tr>';
+            '<td class="mc-trend ' + p.tone + '">' + p.arrow + '</td>' + sparkTd(x, p.tone) + '<td class="mono cb-muted">' + esc(fmtDay(x.pub)) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
     var foot = macro && macro.length > MACRO_MAX ? lbl('+ ' + (macro.length - MACRO_MAX) + ' autres publications', '+ ' + (macro.length - MACRO_MAX) + ' more releases') : '';
