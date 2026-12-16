@@ -1,5 +1,8 @@
 # OneRtrade — Consignes pour Claude
 
+> 📍 **Lire [`ROADMAP.md`](ROADMAP.md) avant toute tâche** (vision, décisions prises,
+> licences, feuille de route, façon de travailler).
+
 ## 🛑 RÈGLE N°1 — AUCUN TRADE NI CAPTURE NE DOIT JAMAIS ÊTRE PERDU
 
 - Aucun trade et aucune capture d'écran ne doit jamais être perdu, quelle que soit
