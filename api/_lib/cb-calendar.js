@@ -8,6 +8,8 @@
 //   CHF  BNS   event-schedule              (« Monetary policy assessment of … »)
 //   CAD  BoC   key-interest-rate           (« Schedule for YYYY »)
 //   AUD  RBA   board-meeting-schedules     (tableau « Monetary Policy Board »)
+//        (page bloquée aux robots par le pare-feu de la BoC → sinon le flux RSS
+//         officiel « Upcoming events » : titres « Interest Rate Announcement… »)
 //   NZD  RBNZ  page du calendrier (souvent bloquée aux robots) → sinon le flux
 //              RSS officiel signale les annonces de nouvelles dates (alerte admin).
 //
@@ -39,6 +41,7 @@ export const CAL_URLS = {
   NZD: 'https://www.rbnz.govt.nz/monetary-policy/about-monetary-policy/monetary-policy-decisions-schedule',
 };
 export const RBNZ_RSS = 'https://www.rbnz.govt.nz/feeds/news';
+export const BOC_EVENTS_RSS = 'https://www.bankofcanada.ca/content_type/upcoming-events/feed/';
 
 // ── Utilitaires ─────────────────────────────────────────────────────────────
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
@@ -241,6 +244,19 @@ export function parseRbnzRss(xml) {
   return items[0] || null;
 }
 
+// Flux RSS BoC « Upcoming events » (~10 prochains événements) : annonces de taux
+// seulement, date officielle lue dans <cb:occurrenceDate> (sinon <dc:date>).
+export function parseBocEvents(xml) {
+  const out = [];
+  for (const it of String(xml).matchAll(/<item\b[\s\S]*?<\/item>/gi)) {
+    const g = (tag) => { const m = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i').exec(it[0]); return m ? decodeEntities(m[1].replace(/<!\[CDATA\[|\]\]>/g, '')).trim() : ''; };
+    if (!/^Interest Rate Announcement\b/i.test(g('title'))) continue;
+    const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(g('cb:occurrenceDate') || g('dc:date'));
+    if (d) out.push({ date: iso(d[1], d[2], d[3]), start: null, tentative: false });
+  }
+  return uniq(out);
+}
+
 // ── Lecture de cb_meetings (tolère l'absence de la migration 007) ───────────
 export async function readMeetings(sb, sinceIso) {
   let r = await sb.from('cb_meetings').select('currency, meeting_date, meeting_start, tentative, superseded_by, created_at')
@@ -277,21 +293,37 @@ export async function runCalendar({ sb, fetchImpl = fetch, now = new Date() }) {
   for (const m of stored) (storedBy[m.currency] ||= []).push(m);
 
   for (const cur of Object.keys(PARSERS)) {
-    const url = CAL_URLS[cur];
+    let url = CAL_URLS[cur];
     const st = { checked_at: nowIso, url };
     banks[cur] = st;
-    let parsed;
+    let parsed = [], pageErr = null, fromFeed = false;
     try {
       parsed = PARSERS[cur](await fetchText(fetchImpl, url));
-    } catch (e) {
-      st.error = e.message; if (e.status) st.http = e.status;
-      st.blocked = e.status === 403 || e.status === 401 || e.status === 429;
-      errors.push(`${cur} : ${e.message}`);
+    } catch (e) { pageErr = e; }
+
+    // BoC : page bloquée aux robots / illisible → flux RSS officiel « Upcoming events »
+    if (cur === 'CAD' && (pageErr || !parsed.some((m) => m.date >= today))) {
+      try {
+        const ev = parseBocEvents(await fetchText(fetchImpl, BOC_EVENTS_RSS));
+        if (ev.some((m) => m.date >= today)) {
+          st.page_error = pageErr ? pageErr.message : 'aucune date lue';
+          if (pageErr && pageErr.status) st.page_http = pageErr.status;
+          url = BOC_EVENTS_RSS; st.url = url; st.source = 'rss';
+          parsed = ev; pageErr = null; fromFeed = true;
+        } else st.rss_error = 'aucune annonce de taux dans le flux';
+      } catch (e) { st.rss_error = e.message; }
+    }
+    const rssNote = st.rss_error ? ` ; flux RSS : ${st.rss_error}` : '';
+
+    if (pageErr) {
+      st.error = pageErr.message + rssNote; if (pageErr.status) st.http = pageErr.status;
+      st.blocked = pageErr.status === 403 || pageErr.status === 401 || pageErr.status === 429;
+      errors.push(`${cur} : ${st.error}`);
       continue;
     }
     const future = parsed.filter((m) => m.date >= today);
     st.found = future.length;
-    if (!future.length) { st.error = 'aucune date lue (page modifiée ?)'; errors.push(`${cur} : aucune date lue`); continue; }
+    if (!future.length) { st.error = 'aucune date lue (page modifiée ?)' + rssNote; errors.push(`${cur} : aucune date lue${rssNote}`); continue; }
 
     // Fed : seule la prochaine réunion est confirmée (« tentative until confirmed at the meeting immediately preceding it »)
     if (cur === 'USD') future.forEach((m, i) => { m.tentative = i > 0; });
@@ -332,7 +364,9 @@ export async function runCalendar({ sb, fetchImpl = fetch, now = new Date() }) {
       }
 
       // 4) Dates stockées absentes de la source officielle
-      const gone = mine.filter((m) => !officialSet.has(m.meeting_date) && m.meeting_date <= future[future.length - 1].date);
+      // (flux RSS BoC : fenêtre limitée aux dates qu'il couvre, l'annonce du jour peut en sortir)
+      const gone = mine.filter((m) => !officialSet.has(m.meeting_date) && m.meeting_date <= future[future.length - 1].date
+        && (!fromFeed || m.meeting_date >= future[0].date));
       const newOnes = future.filter((m) => !have.has(m.date));
       for (const g of gone) {
         const y = g.meeting_date.slice(0, 4);
