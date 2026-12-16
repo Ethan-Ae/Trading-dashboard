@@ -22,6 +22,15 @@
 - Toujours présenter un plan (fichiers touchés, migration éventuelle, comportement)
   et **attendre l'OK explicite de l'utilisateur avant d'écrire du code**.
 
+## 🧪 Tests en prod : compte admin ou compte client
+
+- **Changement d'affichage visible par tous** (mise en page, libellés, graphiques,
+  traduction…) : un test avec le **compte admin** de l'utilisateur suffit. Ne pas lui
+  demander de se connecter en client.
+- **Changement qui touche à la visibilité** (données réservées à l'admin, licences,
+  accès payant / Premium, essai) : tester **aussi** avec un compte client (non admin),
+  et ce n'est que dans ce cas qu'on demande à l'utilisateur de se connecter en client.
+
 ## 📁 Dossier de travail
 
 - Travailler **uniquement dans `~/Projects/Trading-dashboard`**, **jamais** dans le
