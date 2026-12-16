@@ -13,6 +13,8 @@
   var MARKET_PAGES = [
     { id: 'mk-overview', fr: "Vue d'ensemble",   en: 'Overview',
       icon: '<path d="M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z" fill="currentColor" stroke="none" opacity=".9"/>' },
+    { id: 'mk-news',     fr: 'Actualités',        en: 'News',
+      icon: '<rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6 8h8M6 11h8M6 14h5"/>' },
     { id: 'mk-macro',    fr: 'Dynamique macro',   en: 'Macro dynamics',
       icon: '<path d="M3 14l4-5 3 3 3-4 4 3"/>' },
     { id: 'mk-cb',       fr: 'Banques centrales', en: 'Central banks',
@@ -119,6 +121,14 @@
           '<div class="ov-grid" id="ov-grid"></div>' +
           '<div class="ov-card ov-heat-card"><div class="ov-card-h"><span data-fr="Forex — carte de chaleur" data-en="Forex heat map"></span></div>' +
             '<div class="ov-tv ov-heat" id="ov-heat"></div></div>';
+      } else if(p.id === 'mk-news'){
+        page.innerHTML =
+          '<div class="mk-head mk-head-row">' +
+            '<div><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div>' +
+            '<div class="mk-sub" data-fr="Les principales actualités du marché des changes, fournies par TradingView." data-en="Top foreign exchange market stories, provided by TradingView."></div></div>' +
+            '<button type="button" class="btn-ghost cb-edit-btn" id="news-admin-btn" style="display:none" data-fr="⚙️ Admin" data-en="⚙️ Admin"></button>' +
+          '</div>' +
+          '<div id="news-body"></div>';
       } else if(p.id === 'mk-calendar'){
         page.innerHTML =
           '<div class="mk-head"><div class="mk-title" data-fr="' + p.fr + '" data-en="' + p.en + '"></div>' +
@@ -159,6 +169,7 @@
     if(window.mdRender) window.mdRender();
     if(window.ovRender) window.ovRender();
     if(window.calRender) window.calRender();
+    if(window.newsRender) window.newsRender();
     if(window.freshRender) window.freshRender();
     if(window.adminAlertsRender) window.adminAlertsRender();
   }
@@ -193,6 +204,7 @@
     if(page === 'mk-macro' && window.mdOnShow) window.mdOnShow();
     if(page === 'mk-overview' && window.ovOnShow) window.ovOnShow();
     if(page === 'mk-calendar' && window.calOnShow) window.calOnShow();
+    if(page === 'mk-news' && window.newsOnShow) window.newsOnShow();
     if(window.freshRefresh) window.freshRefresh();
     if(space !== currentSpace){
       currentSpace = space;
@@ -2799,10 +2811,11 @@
     sc.text = JSON.stringify(Object.assign({ colorTheme: 'dark', isTransparent: true, locale: lang }, cfg));
     box.appendChild(sc);
     host.appendChild(box);
+    return sc;
   }
   // Déconnexion : les widgets sont retirés (plus aucun cadre TradingView chargé)
   function unmountTv(){
-    ['ov-ticker', 'ov-heat', 'cal-tv'].forEach(function(id){ var h = document.getElementById(id); if(h){ h.innerHTML = ''; h.removeAttribute('data-tv'); } });
+    ['ov-ticker', 'ov-heat', 'cal-tv', 'news-tv'].forEach(function(id){ var h = document.getElementById(id); if(h){ h.innerHTML = ''; h.removeAttribute('data-tv'); } });
   }
   function tvTicker(){
     mountTv(document.getElementById('ov-ticker'), 'ticker-tape', { symbols: TICKER, showSymbolLogo: true, displayMode: 'adaptive' });
@@ -3016,6 +3029,125 @@
     tvCalendar();
   }
 
+  // ── Actualités (widget officiel TradingView « Top Stories » / Timeline) ────
+  // Réservé à l'admin tant que app_settings.news_public ne vaut pas true (accord
+  // TradingView en attente). L'accès est décidé par le serveur (GET API_NEWS) :
+  // pour un compte non autorisé, ni bouton de menu, ni script TradingView.
+  var API_NEWS = '/api/admin/central-banks';
+  var newsAllowed = null, newsAdmin = false, newsPublic = false, newsFor = null, newsTimer = null;
+
+  async function newsToken(){
+    var client = getSb(); if(!client) return null;
+    var r = await client.auth.getSession();
+    return (r && r.data && r.data.session) ? r.data.session.access_token : null;
+  }
+  async function newsFetch(opts){
+    var token = await newsToken();
+    if(!token) throw new Error(lbl('Session expirée — reconnecte-toi.', 'Session expired — please log in again.'));
+    opts = opts || {};
+    opts.headers = Object.assign({ Authorization: 'Bearer ' + token }, opts.headers || {});
+    var res = await fetch(API_NEWS, opts);
+    var d = await res.json().catch(function(){ return {}; });
+    if(!res.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + res.status));
+    return d;
+  }
+  function newsApply(d){
+    newsAdmin = !!d.admin; newsPublic = !!d.newsPublic; newsAllowed = d.news === true;
+    document.body.classList.toggle('news-allowed', newsAllowed);
+    var b = document.getElementById('news-admin-btn'); if(b) b.style.display = newsAdmin ? '' : 'none';
+  }
+  async function newsCheck(force){
+    var u = getUser();
+    if(!u){ newsFor = null; newsApply({}); newsAllowed = null; return; }
+    if(newsFor === u.id && !force) return;
+    newsFor = u.id;
+    try { newsApply(await newsFetch()); }
+    catch(e){ newsFor = null; newsApply({}); }     // en cas de doute : fermé
+    if(newsAllowed === false && isActive('page-mk-news')) go('mk-overview');
+    newsRender();
+  }
+  function newsUnmount(){
+    if(newsTimer){ clearTimeout(newsTimer); newsTimer = null; }
+    var h = document.getElementById('news-tv'); if(h){ h.innerHTML = ''; h.removeAttribute('data-tv'); }
+  }
+  function newsFail(){
+    var h = document.getElementById('news-tv');
+    if(!h || h.querySelector('iframe')) return;
+    var w = h.querySelector('.tradingview-widget-container__widget');
+    if(w) w.innerHTML = state(lbl('Le fil d’actualités n’a pas pu se charger. Réessaie plus tard.', 'The news feed could not load. Please try again later.'));
+  }
+  function newsRender(){
+    var body = document.getElementById('news-body');
+    if(!body) return;
+    if(!getUser()){ newsUnmount(); body.innerHTML = state(lbl('Connecte-toi pour voir les actualités.', 'Log in to see the news.')); return; }
+    if(newsAllowed !== true){
+      newsUnmount();
+      body.innerHTML = newsAllowed === null ? LOADING() : state(lbl('Cette page n’est pas encore disponible.', 'This page is not available yet.'));
+      return;
+    }
+    if(!document.getElementById('news-tv')){
+      body.innerHTML = '<div class="ov-card news-card"><div class="ov-card-h"><span id="news-h"></span><span id="news-badge"></span></div>' +
+        '<div class="ov-tv news-tv" id="news-tv"></div>' +
+        '<div class="cb-source" id="news-src"></div></div>';
+    }
+    document.getElementById('news-h').textContent = lbl('À la une — forex', 'Top stories — forex');
+    document.getElementById('news-badge').innerHTML = (newsAdmin && !newsPublic)
+      ? '<span class="pos-badge">' + lbl('visible uniquement par toi', 'visible to you only') + '</span>' : '';
+    document.getElementById('news-src').innerHTML = lbl('Fil fourni par TradingView, articles de leurs éditeurs · ', 'Feed provided by TradingView, articles from their publishers · ') +
+      '<a href="#" onclick="openTvPrivacy(event)">' + lbl('Confidentialité', 'Privacy') + '</a>';
+    if(!isActive('page-mk-news')) return;
+    var sc = mountTv(document.getElementById('news-tv'), 'timeline', { feedMode: 'market', market: 'forex', displayMode: 'regular', width: '100%', height: '100%' });
+    if(sc){
+      // Script bloqué ou cadre jamais affiché : message dans ce seul bloc, le reste de la page continue
+      sc.onerror = newsFail;
+      if(newsTimer) clearTimeout(newsTimer);
+      newsTimer = setTimeout(function(){ newsTimer = null; newsFail(); }, 15000);
+    }
+  }
+  function newsOnShow(){ newsCheck(false); newsRender(); }
+
+  function newsOpenAdmin(){
+    if(!newsAdmin) return;
+    var ov = document.getElementById('newsAdminModal');
+    if(!ov){
+      ov = document.createElement('div');
+      ov.className = 'modal-overlay';
+      ov.id = 'newsAdminModal';
+      ov.innerHTML = '<div class="modal cb-modal"><div class="modal-title" id="news-modal-title"></div><div id="news-modal-body"></div>' +
+        '<div class="form-actions"><button type="button" class="btn-ghost" id="news-close-btn"></button></div></div>';
+      ov.addEventListener('click', function(e){ if(e.target === ov || (e.target && e.target.id === 'news-close-btn')) ov.classList.remove('open'); });
+      document.addEventListener('keydown', function(e){ if(e.key === 'Escape') ov.classList.remove('open'); });
+      document.body.appendChild(ov);
+    }
+    ov.querySelector('#news-modal-title').textContent = lbl('Actualités — administration', 'News — admin');
+    ov.querySelector('#news-close-btn').textContent = lbl('Fermer', 'Close');
+    ov.querySelector('#news-modal-body').innerHTML =
+      '<div class="cb-auto"><div class="cb-form-head"><b>' + lbl('Fil d’actualités (TradingView)', 'News feed (TradingView)') + '</b></div>' +
+        '<label class="cb-check"><input type="checkbox" id="news-public"' + (newsPublic ? ' checked' : '') + '> ' +
+          lbl('Page Actualités visible par les clients', 'News page visible to customers') +
+          ' <span class="cb-muted">' + lbl('(à activer seulement après accord écrit de TradingView)', '(enable only after written agreement from TradingView)') + '</span></label>' +
+        '<div class="cb-form-msg" id="news-msg"></div></div>';
+    ov.querySelector('#news-public').addEventListener('change', function(e){ newsSetPublic(e.target); });
+    ov.classList.add('open');
+  }
+  async function newsSetPublic(cb){
+    var msg = document.getElementById('news-msg');
+    var want = cb.checked;
+    if(want && !confirm(lbl('Ouvrir la page Actualités (TradingView) à TOUS les clients ?\n\nÀ faire seulement si tu as un accord écrit de TradingView.', 'Open the News page (TradingView) to ALL customers?\n\nOnly do this if you have a written agreement from TradingView.'))){ cb.checked = false; return; }
+    cb.disabled = true; msg.className = 'cb-form-msg'; msg.textContent = lbl('Enregistrement…', 'Saving…');
+    try {
+      var d = await newsFetch({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ news_public: want }) });
+      newsPublic = !!d.newsPublic;
+      msg.className = 'cb-form-msg ok';
+      msg.textContent = newsPublic ? lbl('✓ Visible par les clients', '✓ Visible to customers') : lbl('✓ Visible uniquement par toi', '✓ Visible to you only');
+      newsRender();
+    } catch(e){
+      cb.checked = !want;
+      msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);
+    } finally { cb.disabled = false; }
+  }
+  document.addEventListener('click', function(e){ if(e.target && e.target.id === 'news-admin-btn') newsOpenAdmin(); });
+
   // ── Événements ─────────────────────────────────────────────────────────────
   document.addEventListener('mk:data', function(){
     if(isActive('page-mk-overview')) render();
@@ -3044,8 +3176,10 @@
     var client = getSb();
     if(client) client.auth.onAuthStateChange(function(event){
       setTimeout(function(){
-        if(event === 'SIGNED_OUT'){ macro = null; macroErr = false; unmountTv(); render(); calRender(); return; }
+        if(event === 'SIGNED_OUT'){ macro = null; macroErr = false; newsFor = null; newsApply({}); newsAllowed = null; unmountTv(); render(); calRender(); newsRender(); return; }
         if(event === 'TOKEN_REFRESHED') return;
+        newsCheck(false);   // affiche ou masque le bouton du menu dès la connexion
+        if(typeof currentPage !== 'undefined' && currentPage === 'mk-news') newsRender();
         if(typeof currentPage !== 'undefined' && currentPage === 'mk-overview') onShow();
         if(typeof currentPage !== 'undefined' && currentPage === 'mk-calendar') calOnShow();
       }, 0);
@@ -3062,12 +3196,14 @@
         '<p>Ces widgets sont des cadres chargés directement depuis les serveurs de TradingView. Quand ils s’affichent, ton navigateur se connecte à TradingView, qui reçoit les informations techniques habituelles (adresse IP, type de navigateur, page d’origine) et <b>peut déposer ou lire ses propres cookies, y compris des cookies tiers</b>.</p>' +
         '<p>Les widgets ne se chargent que lorsque tu ouvres ces pages. OneRtrade ne transmet à TradingView aucune donnée de ton compte ni de ton journal de trading : seuls la liste des instruments affichés et la langue sont envoyés.</p>' +
         '<p>Ces données sont traitées par TradingView selon sa ' + link('privacy-policy/', 'politique de confidentialité') + ' et sa ' + link('cookies-policy/', 'politique en matière de cookies') + '. Tu peux bloquer les cookies tiers dans les réglages de ton navigateur ; les widgets peuvent alors ne pas s’afficher correctement.</p>' +
-        '<p>Lorsqu’il est activé pour ton compte, la page <b>Positionnement</b> affiche aussi le widget « SWFX Sentiment Index » fourni par <b>Dukascopy Bank SA</b> (Suisse). C’est un cadre chargé directement depuis widgets.dukascopy.com, uniquement quand tu ouvres cette page : Dukascopy reçoit les mêmes informations techniques (adresse IP, type de navigateur, page d’origine) et <b>peut déposer ou lire ses propres cookies, y compris des cookies tiers</b>. OneRtrade ne lui transmet aucune donnée de ton compte ni de ton journal : seuls la langue et le thème d’affichage sont envoyés. Voir les ' + dlink('terms-of-use/', 'conditions d’utilisation') + ' et la ' + dlink('cookie-policy/', 'politique en matière de cookies') + ' de Dukascopy.</p>'
+        '<p>Lorsqu’il est activé pour ton compte, la page <b>Positionnement</b> affiche aussi le widget « SWFX Sentiment Index » fourni par <b>Dukascopy Bank SA</b> (Suisse). C’est un cadre chargé directement depuis widgets.dukascopy.com, uniquement quand tu ouvres cette page : Dukascopy reçoit les mêmes informations techniques (adresse IP, type de navigateur, page d’origine) et <b>peut déposer ou lire ses propres cookies, y compris des cookies tiers</b>. OneRtrade ne lui transmet aucune donnée de ton compte ni de ton journal : seuls la langue et le thème d’affichage sont envoyés. Voir les ' + dlink('terms-of-use/', 'conditions d’utilisation') + ' et la ' + dlink('cookie-policy/', 'politique en matière de cookies') + ' de Dukascopy.</p>' +
+        '<p>Lorsqu’elle est activée pour ton compte, la page <b>Actualités</b> affiche le fil « Top Stories » de <b>TradingView, Inc.</b>, avec les mêmes conditions que ses autres widgets ci-dessus : cadre chargé uniquement quand tu ouvres la page, seuls la langue et le thème sont envoyés. Les articles proviennent des éditeurs partenaires de TradingView.</p>'
       : '<p>The <b>Overview</b> and <b>Calendar</b> pages of the Markets space display widgets provided by <b>TradingView, Inc.</b> (ticker tape, forex heat map, economic calendar).</p>' +
         '<p>These widgets are frames loaded directly from TradingView’s servers. When they are displayed, your browser connects to TradingView, which receives the usual technical information (IP address, browser type, referring page) and <b>may set or read its own cookies, including third-party cookies</b>.</p>' +
         '<p>The widgets only load when you open those pages. OneRtrade does not send TradingView any data from your account or your trading journal: only the list of displayed instruments and the language are sent.</p>' +
         '<p>This data is processed by TradingView under its ' + link('privacy-policy/', 'privacy policy') + ' and ' + link('cookies-policy/', 'cookie policy') + '. You can block third-party cookies in your browser settings; the widgets may then not display correctly.</p>' +
-        '<p>When it is enabled for your account, the <b>Positioning</b> page also displays the “SWFX Sentiment Index” widget provided by <b>Dukascopy Bank SA</b> (Switzerland). It is a frame loaded directly from widgets.dukascopy.com, only when you open that page: Dukascopy receives the same technical information (IP address, browser type, referring page) and <b>may set or read its own cookies, including third-party cookies</b>. OneRtrade does not send it any data from your account or your journal: only the display language and theme are sent. See Dukascopy’s ' + dlink('terms-of-use/', 'terms of use') + ' and ' + dlink('cookie-policy/', 'cookie policy') + '.</p>';
+        '<p>When it is enabled for your account, the <b>Positioning</b> page also displays the “SWFX Sentiment Index” widget provided by <b>Dukascopy Bank SA</b> (Switzerland). It is a frame loaded directly from widgets.dukascopy.com, only when you open that page: Dukascopy receives the same technical information (IP address, browser type, referring page) and <b>may set or read its own cookies, including third-party cookies</b>. OneRtrade does not send it any data from your account or your journal: only the display language and theme are sent. See Dukascopy’s ' + dlink('terms-of-use/', 'terms of use') + ' and ' + dlink('cookie-policy/', 'cookie policy') + '.</p>' +
+        '<p>When it is enabled for your account, the <b>News</b> page displays the “Top Stories” feed from <b>TradingView, Inc.</b>, under the same conditions as its other widgets above: a frame loaded only when you open the page, with only the language and theme sent. The articles come from TradingView’s partner publishers.</p>';
   }
   function openPrivacy(){
     var ov = document.getElementById('tvPrivacyModal');
@@ -3097,4 +3233,6 @@
   window.ovRender = render;
   window.calOnShow = calOnShow;
   window.calRender = calRender;
+  window.newsOnShow = newsOnShow;
+  window.newsRender = newsRender;
 })();

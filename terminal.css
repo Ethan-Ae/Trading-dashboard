@@ -424,6 +424,12 @@ body:not([data-space="markets"]) #admin-alerts-bar { display: none !important; }
 }
 /* Réservée à l'admin par défaut : bouton du menu visible seulement si le serveur autorise l'accès */
 body:not(.md-allowed) .topbar .nav-pill[data-mk-page="mk-macro"] { display: none !important; }
+/* Actualités : réservée à l'admin par défaut (app_settings.news_public) */
+body:not(.news-allowed) .topbar .nav-pill[data-mk-page="mk-news"] { display: none !important; }
+.news-tv { height: 720px; }
+.news-tv .tradingview-widget-container__widget { height: calc(100% - 32px); width: 100%; }
+.news-card .ov-card-h { display: flex; align-items: center; gap: 10px; }
+@media (max-width: 760px) { .news-tv { height: 560px; } }
 /* Dynamique macro : confiance faible + séries exclues */
 .md-conf {
   display: inline-block; margin-left: 8px; font: 600 .6rem inherit; padding: 2px 7px; border-radius: 999px;
