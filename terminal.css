@@ -132,6 +132,8 @@ body[data-space="markets"] .topbar-right > .btn-add { display: none !important; 
 .cb-row.sel td { background: rgba(255,159,10,.06) !important; }
 .cb-row:focus-visible { outline: 1px solid var(--orange); outline-offset: -1px; }
 .cb-subdate { font-size: .68rem; color: var(--text3); margin-top: 2px; }
+.cb-table td.cb-spark { padding-top: 6px; padding-bottom: 6px; }
+@media (max-width: 760px) { .cb-spark-th, .cb-table td.cb-spark { display: none; } }
 .cb-manual { color: var(--orange); font-size: .8rem; }
 .cb-prob { min-width: 150px; }
 .cb-prob-bar { display: flex; height: 6px; border-radius: 4px; overflow: hidden; background: var(--bg3); }

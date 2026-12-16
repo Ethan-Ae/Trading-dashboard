@@ -1,5 +1,6 @@
 // ════════════════════════════════════════════════════════════════
-//  GET /api/cron/cb-rates — Taux directeurs BIS + sources officielles → central_banks (1×/heure)
+//  GET /api/cron/cb-rates — Taux directeurs BIS + sources officielles → central_banks
+//  (+ historique quotidien BIS → cb_rate_history) (1×/heure)
 //
 //  Appelé par les Cron Jobs Vercel (vercel.json), qui envoient
 //  « Authorization: Bearer <CRON_SECRET> ». Le compte admin peut aussi
@@ -23,7 +24,9 @@ export default async function handler(req, res) {
     const result = await runRates({ sb: supabaseAdmin });
     const n = (result.updated || result.meetings || []).length;
     const status = result.errors.length ? (n ? 'partial' : 'error') : 'ok';
-    await logFetch('cb-rates', status, n, result.errors.join(' | ') || null);
+    // Erreurs d'historique (cb_rate_history) : notées, sans changer le statut
+    const msg = [...result.errors, ...(result.history_errors || []).map(e => 'historique ' + e)].join(' | ') || null;
+    await logFetch('cb-rates', status, n, msg);
     console.log('[cron/cb-rates]', status, JSON.stringify(result));
     return res.status(status === 'error' ? 502 : 200).json({ ok: status !== 'error', status, ...result });
   } catch (e) {

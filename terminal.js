@@ -283,6 +283,7 @@
   var probsAllowed = false, isPublic = false, probs = {};    // probs['USD|2027-01-27']
   var isAdmin = false, adminCheckedFor = null, sources = {};   // sources : état des collectes (admin)
   var selected = null, history = {}, charts = [];
+  var rateHist = null, rateHistToken = 0;   // historique BIS des taux (cb_rate_history) : { USD: [{ d, v }], … }
 
   // ── Utilitaires ────────────────────────────────────────────────────────────
   function lbl(fr, en){ return (typeof L === 'function') ? L(fr, en) : fr; }
@@ -385,6 +386,67 @@
     });
   }
 
+  // ── Mini-courbe 2 ans du taux directeur (historique BIS, cb_rate_history) ──
+  //  Courbe en escalier (un taux change par paliers), échelle min–max de la
+  //  période, ligne à 0 % si la courbe passe par zéro. Dates BIS = dates
+  //  d'ENTRÉE EN VIGUEUR. « — » s'il y a moins de 2 points.
+  var RATE_SPARK_DAYS = 2 * 365 + 1;
+  function isoOf(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  async function loadRateHist(){
+    var client = getSb(); if(!client) return;
+    var token = ++rateHistToken;
+    var since = isoOf(new Date(Date.now() - (RATE_SPARK_DAYS + 45) * 86400000));
+    var out = {};
+    // Une requête par banque (≈ 780 lignes, sous la limite de 1 000 lignes par réponse)
+    await Promise.all(BANKS.map(async function(b){
+      try {
+        var r = await client.from('cb_rate_history').select('obs_date, rate').eq('currency', b.cur)
+          .gte('obs_date', since).order('obs_date', { ascending: true }).limit(1000);
+        if(r.error) throw r.error;
+        out[b.cur] = (r.data || []).map(function(x){ return { d: String(x.obs_date).slice(0, 10), v: Number(x.rate) }; })
+          .filter(function(x){ return Number.isFinite(x.v); });
+      } catch(e){ console.warn('[CB] historique des taux indisponible', b.cur, e && e.message); out[b.cur] = []; }
+    }));
+    if(token !== rateHistToken) return;
+    rateHist = out;
+    render();
+  }
+  function fmtPctRate(v){ return fmtNum(v, 2, 3) + ' %'; }
+  function rateSparkCell(r){
+    if(rateHist === null) return '<td class="cb-spark"><span class="cb-muted">…</span></td>';
+    var all = rateHist[r.currency] || [];
+    if(!all.length) return '<td class="cb-spark"><span class="cb-muted">—</span></td>';
+    var last = all[all.length - 1], t1 = parseDay(last.d).getTime(), t0 = t1 - RATE_SPARK_DAYS * 86400000;
+    var pts = all.filter(function(p){ var t = parseDay(p.d).getTime(); return t >= t0 && t <= t1; });
+    if(pts.length < 2) return '<td class="cb-spark"><span class="cb-muted">—</span></td>';
+    var W = 96, H = 26, P = 2;
+    var vals = pts.map(function(p){ return p.v; });
+    var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals), lo = mn, hi = mx;
+    if(hi === lo){ hi += 0.5; lo -= 0.5; }
+    var ta = parseDay(pts[0].d).getTime(), span = Math.max(1, t1 - ta);
+    var x = function(t){ return P + (t - ta) * (W - 2 * P) / span; };
+    var y = function(v){ return P + (hi - v) * (H - 2 * P) / (hi - lo); };
+    // Escalier : on ne garde que les paliers (premier point, changements, dernier point)
+    var d = 'M' + x(ta).toFixed(1) + ' ' + y(pts[0].v).toFixed(1), prev = pts[0].v;
+    for(var i = 1; i < pts.length; i++){
+      if(pts[i].v === prev) continue;
+      var xi = x(parseDay(pts[i].d).getTime()).toFixed(1);
+      d += 'H' + xi + 'V' + y(pts[i].v).toFixed(1); prev = pts[i].v;
+    }
+    d += 'H' + x(t1).toFixed(1);
+    var zero = (lo < 0 && hi > 0) ? '<line x1="0" x2="' + W + '" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '" class="mc-zero"/>' : '';
+    var full = ta - t0 <= 21 * 86400000;
+    var tip = (full ? lbl('Taux en vigueur sur 2 ans', 'Rate in effect over 2 years') : lbl('Taux en vigueur depuis le ', 'Rate in effect since ') + fmtDate(pts[0].d)) +
+      (r.currency === 'USD' ? lbl(' (milieu de la fourchette cible)', ' (midpoint of the target range)') : '') +
+      lbl(' · source BIS, dates d’entrée en vigueur, jusqu’au ', ' · source BIS, effective dates, up to ') + fmtDate(last.d) +
+      ' · min ' + fmtPctRate(mn) + ' · max ' + fmtPctRate(mx);
+    // Taux affiché plus récent que la BIS (communiqué officiel pas encore repris)
+    if(r.rate !== null && r.rate !== undefined && Math.abs(Number(r.rate) - last.v) > 1e-9 && r.last_change_date && r.last_change_date > last.d)
+      tip += lbl(' · la BIS n’a pas encore publié la décision du ', ' · BIS has not yet published the decision of ') + fmtDate(r.last_change_date);
+    return '<td class="cb-spark" title="' + esc(tip) + '"><svg class="mc-spark cb-rspark" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="' + esc(tip) + '">' + zero +
+      '<path d="' + d + '"/><circle cx="' + x(t1).toFixed(1) + '" cy="' + y(last.v).toFixed(1) + '" r="2"/></svg></td>';
+  }
+
   // ── Rendu du tableau ───────────────────────────────────────────────────────
   function render(){
     var body = document.getElementById('cb-body');
@@ -408,6 +470,7 @@
       '<th>' + lbl('Devise', 'Currency') + '</th>' +
       '<th>' + lbl('Banque', 'Bank') + '</th>' +
       '<th class="num">' + lbl('Taux directeur', 'Policy rate') + '</th>' +
+      '<th class="cb-spark-th">' + lbl('2 ans', '2 years') + '</th>' +
       '<th class="num">' + lbl('Dernière décision', 'Last decision') + '</th>' +
       '<th>' + lbl('Prochaine réunion', 'Next meeting') + '</th>' +
       (probsAllowed ? '<th>' + lbl('Probabilités (baisse · pause · hausse)', 'Odds (cut · hold · hike)') + '</th>' : '') +
@@ -426,6 +489,7 @@
         '<td><span class="cb-flag">' + (m.flag || '🏳️') + '</span><span class="cb-cur">' + esc(r.currency) + '</span></td>' +
         '<td class="cb-bank">' + esc(bankName(r.currency, r.bank)) + (r.manual_override ? ' <span class="cb-manual" title="' + esc(lbl('Saisie manuelle : mise à jour auto désactivée', 'Manual entry: auto-update disabled')) + '">✎</span>' : '') + '</td>' +
         '<td class="num mono cb-rate"' + (rateTitle ? ' title="' + rateTitle + '"' : '') + '>' + fmtRate(r) + sourceLink(r) + '</td>' +
+        rateSparkCell(r) +
         '<td class="num mono"><span class="cb-bps ' + bps.cls + '">' + bps.txt + '</span><div class="cb-subdate">' + fmtDate(r.last_change_date) + '</div></td>' +
         '<td class="mono">' + fmtDate(nm) +
           (cd ? ' <span class="cb-count' + (n !== null && n < 0 ? ' past' : (n !== null && n <= 7 ? ' soon' : '')) + '">' + cd + '</span>' : '') + '</td>' +
@@ -434,6 +498,7 @@
       '</tr>';
     });
     h += '</tbody></table></div>';
+    h += '<div class="cb-source">' + lbl('Historique des taux (2 ans) : BIS (Banque des règlements internationaux)', 'Rate history (2 years): BIS (Bank for International Settlements)') + '</div>';
     if(probsAllowed) h += '<div class="cb-source">' + lbl('Probabilités : marchés Polymarket', 'Odds: Polymarket markets') +
       (isPublic ? '' : ' · <b>' + lbl('visibles uniquement par toi', 'visible to you only') + '</b>') + ' · ' +
       lbl('clique sur une banque pour le détail', 'click a bank for details') + '</div>';
@@ -601,6 +666,7 @@
       if(mt && mt.error) mt = await client.from('cb_meetings').select('currency, meeting_date, tentative').gte('meeting_date', since).order('meeting_date');   // migration 007 pas encore passée
       meetings = (mt && !mt.error && mt.data) ? mt.data.filter(function(m){ return !m.superseded_by; }) : [];
       history = {};
+      rateHist = null; loadRateHist();   // en arrière-plan : le tableau ne l'attend pas
     } catch(e){
       console.error('[CB] lecture échec', e);
       loadError = e;
@@ -735,6 +801,7 @@
       parts.push('<span class="cb-ok">✓ ' + lbl('officiel', 'official') + (s.official_date ? ' (' + fmtDate(s.official_date) + ' · ' + offTail + ')' : '') + '</span>');
     }
     if(s.note) parts.push('<span class="cb-warn">⚠ ' + esc(s.note) + '</span>');
+    if(s.history === 'error') parts.push('<span class="cb-warn">⚠ ' + lbl('historique : ', 'history: ') + esc(s.history_error || '') + '</span>');
     if(s.applied === 'kept') parts.push('<span class="cb-warn">' + lbl('dernière valeur officielle conservée', 'last official value kept') + '</span>');
     parts.push('<span class="cb-muted">' + lbl('affiché : ', 'shown: ') + esc(sourceLabel(s.source)) + (when ? ' · ' + when : '') + '</span>');
     return '<div class="cb-status">' + parts.join(' · ') + '</div>';

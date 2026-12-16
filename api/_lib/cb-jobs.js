@@ -2,7 +2,7 @@
 //  Collectes automatiques « Banques centrales »
 //   - runRates()      : taux directeurs BIS + sources officielles (1×/heure)
 //   - runPolymarket() : probabilités Polymarket par réunion (1×/heure)
-//  N'écrivent QUE dans : central_banks, cb_meeting_probs,
+//  N'écrivent QUE dans : central_banks, cb_rate_history, cb_meeting_probs,
 //  cb_meeting_probs_history, app_settings (état des sources). Aucune suppression.
 // ════════════════════════════════════════════════════════════════
 
@@ -159,6 +159,49 @@ export function confirmOnly(base, bis, off) {
 // État des sources (affiché dans « Modifier ») : app_settings[SOURCES_KEY]
 export const SOURCES_KEY = 'cb_sources_status';
 
+// ── Historique quotidien BIS → cb_rate_history (migration 013) ──────────────
+// Étape ISOLÉE, lancée APRÈS l'écriture de central_banks : une erreur ici
+// (table absente, écriture refusée) n'empêche jamais la mise à jour du taux
+// actuel et ne change pas le statut de la collecte ; elle est seulement notée
+// dans l'état des sources (admin). Chaque banque est traitée à part.
+//  - remplissage : tout l'historique reçu (8 ans) tant que la BIS renvoie des
+//    jours plus anciens que le plus ancien enregistré (1re fois, ou lot raté) ;
+//  - ensuite : upsert des 30 derniers jours (suit les corrections de la BIS).
+export const HIST_TABLE = 'cb_rate_history';
+export const HIST_RECENT_DAYS = 30;
+const HIST_CHUNK = 1000;
+
+export async function saveRateHistory(sb, obsByCur, now = new Date()) {
+  const recentFrom = isoDay(now.getTime() - HIST_RECENT_DAYS * DAY);
+  const fetchedAt = new Date().toISOString();
+  const out = {};
+  await Promise.all(Object.entries(obsByCur).map(async ([cur, obs]) => {
+    try {
+      if (!obs || !obs.length) { out[cur] = { state: 'ok', saved: 0 }; return; }
+      const q = await sb.from(HIST_TABLE).select('obs_date').eq('currency', cur)
+        .order('obs_date', { ascending: true }).limit(1);
+      if (q.error) throw new Error(q.error.message);
+      const first = q.data && q.data[0] ? String(q.data[0].obs_date).slice(0, 10) : null;
+      const backfill = !first || obs[0][0] < first;
+      const pick = backfill ? obs : obs.filter((o) => o[0] >= recentFrom);
+      const rows = pick.map(([d, v]) => ({ currency: cur, obs_date: d, rate: v, source: 'bis', fetched_at: fetchedAt }));
+      // Du plus récent au plus ancien : si un lot échoue, le plus ancien manque
+      // encore et le remplissage est relancé à la collecte suivante.
+      rows.reverse();
+      for (let i = 0; i < rows.length; i += HIST_CHUNK) {
+        const { error } = await sb.from(HIST_TABLE).upsert(rows.slice(i, i + HIST_CHUNK), { onConflict: 'currency,obs_date' });
+        if (error) throw new Error(error.message);
+      }
+      out[cur] = { state: 'ok', saved: rows.length, backfill };
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      out[cur] = { state: 'error', error: /cb_rate_history/.test(msg) && /exist|schema cache|not find/i.test(msg)
+        ? 'table cb_rate_history absente : exécuter la migration 013' : msg };
+    }
+  }));
+  return out;
+}
+
 export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {}) {
   const today = isoDay(now);
   const start = isoDay(now.getTime() - 8 * 365 * DAY);
@@ -177,7 +220,7 @@ export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {})
   const nextMeeting = {};
   for (const m of meetings || []) if (!nextMeeting[m.currency]) nextMeeting[m.currency] = m.meeting_date;
 
-  const rows = [], errors = [], skipped = [], official = [], status = {};
+  const rows = [], errors = [], skipped = [], official = [], status = {}, bisObs = {};
   const checkedAt = new Date().toISOString();
   await Promise.all(Object.entries(BANKS).map(async ([cur, b]) => {
     if (locked.has(cur)) { skipped.push(cur); status[cur] = { state: 'manual', checked_at: checkedAt }; return; }
@@ -186,8 +229,10 @@ export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {})
     let bis;
     try {
       const csv = await fetchText(fetchImpl, `${BIS_URL}/D.${b.bis}?startPeriod=${start}&detail=dataonly&format=csv`);
-      bis = summarizeRates(parseBisCsv(csv));
+      const obs = parseBisCsv(csv);
+      bis = summarizeRates(obs);
       if (!bis) throw new Error('aucune observation');
+      bisObs[cur] = obs;
     } catch (e) {
       // BIS indisponible : la ligne n'est pas modifiée (dernière valeur valide conservée)
       errors.push(`${cur} BIS : ${e.message}`); st.state = 'error'; st.bis_error = e.message; return;
@@ -223,10 +268,19 @@ export async function runRates({ sb, fetchImpl = fetch, now = new Date() } = {})
     if (error) throw new Error('écriture central_banks : ' + error.message);
   }
   if (!hasUrlCol) errors.push('colonne rate_source_url absente : exécuter la migration 005');
+  // Historique (après central_banks, jamais bloquant)
+  let history = {};
+  try { history = await saveRateHistory(sb, bisObs, now); }
+  catch (e) { for (const cur of Object.keys(bisObs)) history[cur] = { state: 'error', error: String((e && e.message) || e) }; }
+  for (const [cur, h] of Object.entries(history)) {
+    if (status[cur]) { status[cur].history = h.state; if (h.error) status[cur].history_error = h.error; }
+  }
   const { error: es } = await sb.from('app_settings')
     .upsert({ key: SOURCES_KEY, value: status, updated_at: checkedAt }, { onConflict: 'key' });
   if (es) errors.push('écriture état des sources : ' + es.message);
-  return { updated: rows.map(r => r.currency).sort(), official: official.sort(), skipped, errors };
+  const historyErrors = Object.entries(history).filter(([, h]) => h.state === 'error').map(([c, h]) => `${c} : ${h.error}`).sort();
+  return { updated: rows.map(r => r.currency).sort(), official: official.sort(), skipped, errors,
+    history_saved: Object.values(history).reduce((n, h) => n + (h.saved || 0), 0), history_errors: historyErrors };
 }
 
 // ── Polymarket ──────────────────────────────────────────────────────────────
