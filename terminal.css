@@ -380,6 +380,33 @@ body:not([data-space="markets"]) #admin-alerts-bar { display: none !important; }
 .md-more-btn { margin-top: 8px; padding: 5px 11px; font-size: .74rem; }
 .md-detail-box { height: 260px; }
 
+/* Lecture rapide : pastilles, phrase, encart d'aide */
+.md-chips { white-space: nowrap; }
+.md-chip {
+  display: inline-block; margin: 0 4px 0 0; padding: 2px 7px; border-radius: 999px;
+  font-size: .72rem; font-weight: 600; color: var(--text2); background: var(--bg3); cursor: help;
+}
+.md-chip.up { color: var(--green); background: rgba(48,209,88,.13); }
+.md-chip.down { color: var(--red); background: rgba(255,69,58,.13); }
+.md-chip.off { color: var(--text3); background: transparent; border: 1px dashed var(--sep); }
+.md-table tr.md-row td { border-bottom: 0; padding-bottom: 4px; }
+.md-sent-row { cursor: pointer; }
+.md-sent { padding-top: 0 !important; font-size: .8rem; line-height: 1.45; color: var(--text2); white-space: normal; }
+.md-sent-row.sel td, .md-sent-row:hover td { background: rgba(255,255,255,.03); }
+.md-help { margin: 0 0 12px; font-size: .8rem; color: var(--text2); }
+.md-help-s { cursor: pointer; color: var(--text3); font-size: .76rem; width: max-content; }
+.md-help-s:hover { color: var(--text); }
+.md-help ul { margin: 8px 0 0; padding: 10px 14px 10px 28px; background: var(--bg2); border: 1px solid var(--sep); border-radius: var(--r2); line-height: 1.55; }
+.md-pair-legend { margin: -4px 0 12px; font-size: .84rem; color: var(--text); }
+.md-kpis.md-kpis-2 { grid-template-columns: 1fr 2fr; }
+.md-pair-title { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.md-pair-opts { display: flex; gap: 12px; text-transform: none; letter-spacing: 0; font-weight: 500; font-size: .74rem; }
+.md-pair-opts label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.ov-md-sents { margin-top: 8px; display: grid; gap: 6px; }
+.ov-md-sent { font-size: .78rem; line-height: 1.45; color: var(--text2); cursor: pointer; }
+.ov-md-sent .cb-flag { margin-right: 6px; }
+.ov-md-sent:hover { color: var(--text); }
+
 .md-pair { margin-top: 16px; }
 .md-pair-sel { display: flex; align-items: center; gap: 6px; }
 .md-pair-sel select { color-scheme: dark; font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace; }
@@ -503,3 +530,11 @@ body:not(.md-allowed) .topbar .nav-pill[data-mk-page="mk-macro"] { display: none
 .pos-sent-w { min-height: 120px; }
 .pos-sent-w iframe { width: 100%; max-width: 100%; }
 .cb-source a { color: var(--text2); }
+
+/* Dynamique macro — lecture rapide, écrans étroits */
+@media (max-width: 760px) {
+  .md-kpis.md-kpis-2 { grid-template-columns: 1fr 2fr; }
+  .md-kpis.md-kpis-2 .md-kpi.md-kpi-main { grid-column: auto; order: 0; }
+  .md-chips { white-space: normal; min-width: 132px; }
+  .md-chip { margin-bottom: 3px; }
+}
