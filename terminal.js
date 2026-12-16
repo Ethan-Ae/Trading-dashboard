@@ -856,8 +856,9 @@
 //  MARCHÉS › COT (Commitments of Traders — CFTC)
 //  Lecture : cot_reports + data_fetch_log (RLS : utilisateurs connectés).
 //  Écriture : uniquement /api/cron/cot (serveur : cron Vercel ou compte admin).
-//  Indice COT = position du net dans sa fourchette des 3 dernières années
-//  (glissantes, à la date de chaque rapport) : 0 = plus bas, 100 = plus haut.
+//  Affichage : % long = longs ÷ (longs + shorts), variation sur 1 semaine en
+//  points, extrême = % long dans les 10 % les plus hauts / bas des 3 dernières
+//  années (même règle pour la Vue d'ensemble). Contrats bruts dans « Détails ».
 //  Page « Positionnement » : COT (institutionnels) + sentiment retail
 //  (widget officiel Dukascopy SWFX). Le widget n'est chargé que pour un compte
 //  autorisé par le serveur (admin, ou tous si app_settings.dukascopy_public),
@@ -868,8 +869,19 @@
   'use strict';
 
   var API_ADMIN = '/api/admin/central-banks';    // GET → { admin } (vérifié côté serveur)
-  var COLS_FULL = 'report_date, currency, net, change_week, lev_net, lev_change_week, am_net, am_change_week';
-  var COLS_BASE = 'report_date, currency, net, change_week';
+  var COLS_FULL = 'report_date, currency, noncomm_long, noncomm_short, net, change_week, lev_long, lev_short, lev_net, lev_change_week, am_long, am_short, am_net, am_change_week';
+  var COLS_BASE = 'report_date, currency, noncomm_long, noncomm_short, net, change_week';
+  // Catégories : spéculateurs et leveraged funds ont une barre ; asset managers seulement dans « Détails »
+  var CATS = [
+    { key: 'spec', L: 'noncomm_long', S: 'noncomm_short', net: 'net',     chg: 'change_week',     tff: false, bar: true,
+      fr: 'Spéculateurs', en: 'Speculators', frLong: 'Spéculateurs (Legacy non-commerciaux)', enLong: 'Speculators (Legacy non-commercials)' },
+    { key: 'lev',  L: 'lev_long',     S: 'lev_short',     net: 'lev_net', chg: 'lev_change_week', tff: true,  bar: true,
+      fr: 'Leveraged funds', en: 'Leveraged funds', frLong: 'Leveraged funds (TFF)', enLong: 'Leveraged funds (TFF)' },
+    { key: 'am',   L: 'am_long',      S: 'am_short',      net: 'am_net',  chg: 'am_change_week',  tff: true,  bar: false,
+      fr: 'Asset managers', en: 'Asset managers', frLong: 'Asset managers (TFF)', enLong: 'Asset managers (TFF)' }
+  ];
+  var EXT_SHARE = 0.10;     // extrême = % long dans les 10 % les plus hauts / bas
+  var MIN_POINTS = 104;     // au moins ~2 ans de rapports dans la fenêtre de 3 ans, sinon pas de badge
   var WINDOW_DAYS = 3 * 365 + 1;
   var CURS = [
     { cur: 'EUR', flag: '🇪🇺', fr: 'Euro FX · CME',              en: 'Euro FX · CME' },
@@ -915,32 +927,71 @@
   function cls(v){ return !isNum(v) ? 'flat' : (Number(v) > 0 ? 'up' : (Number(v) < 0 ? 'down' : 'flat')); }
   function curLabel(cur){ var m = META[cur]; return (m && m.label) || cur; }
 
-  // Indice COT pour chaque point de la série (fenêtre glissante de 3 ans)
-  // (6 ans chargés : la fenêtre de 3 ans est complète sur toute la période affichée)
-  function cotIndex(rows, key){
-    var out = [], start = 0;
-    for(var i = 0; i < rows.length; i++){
-      var v = rows[i][key];
-      var t = utc(rows[i].report_date);
-      if(!isNum(v)){ out.push(null); continue; }
-      while(utc(rows[start].report_date) < t - WINDOW_DAYS * 86400000) start++;
-      var mn = Infinity, mx = -Infinity;
-      for(var j = start; j <= i; j++){ var x = rows[j][key]; if(isNum(x)){ x = Number(x); if(x < mn) mn = x; if(x > mx) mx = x; } }
-      out.push(mx > mn ? Math.round((Number(v) - mn) / (mx - mn) * 1000) / 10 : 50);
+  // ── % long, variation sur 1 semaine, extrêmes ──────────────────────────────
+  function pctOf(r, cat){
+    if(!r || !isNum(r[cat.L]) || !isNum(r[cat.S])) return null;
+    var a = Number(r[cat.L]), b = Number(r[cat.S]);
+    return a + b > 0 ? a / (a + b) * 100 : null;
+  }
+  // Dernier rapport d'une devise pour une catégorie :
+  //  v = % long ; d = variation en points vs le rapport précédent (≤ 10 jours avant) ;
+  //  ext = 'hi' | 'lo' | null : % long dans les 10 % les plus hauts / bas des 3 dernières années
+  function catStat(rows, cat){
+    if(!rows || !rows.length) return null;
+    var last = rows[rows.length - 1], v = pctOf(last, cat);
+    if(v === null) return null;
+    var d = null, prev = rows[rows.length - 2];
+    if(prev && utc(last.report_date) - utc(prev.report_date) <= 10 * 86400000){
+      var pv = pctOf(prev, cat); if(pv !== null) d = v - pv;
     }
-    return out;
+    var t = utc(last.report_date), lo = t - WINDOW_DAYS * 86400000, n = 0, below = 0, above = 0;
+    rows.forEach(function(r){
+      var tt = utc(r.report_date); if(tt < lo || tt > t) return;
+      var x = pctOf(r, cat); if(x === null) return;
+      n++; if(x < v) below++; else if(x > v) above++;
+    });
+    var ext = null, share = null;
+    if(n >= MIN_POINTS){
+      if(above / n < EXT_SHARE){ ext = 'hi'; share = above / n; }
+      else if(below / n < EXT_SHARE){ ext = 'lo'; share = below / n; }
+    }
+    return { v: v, d: d, ext: ext, share: share, n: n };
+  }
+  function pctTxt(v){ return Math.round(v) + lbl(' %', '%'); }
+  function chgHtml(d){
+    if(d === null || d === undefined) return '<span class="pos-chg flat mono" title="' + esc(lbl('Pas de rapport la semaine précédente', 'No report the previous week')) + '">—</span>';
+    var r = Math.round(d), a = Math.abs(r);
+    var txt = (r > 0 ? '+' : (r < 0 ? '−' : '')) + a + (a > 1 ? ' pts' : ' pt');
+    return '<span class="pos-chg mono ' + (r > 0 ? 'up' : (r < 0 ? 'down' : 'flat')) + '" title="' +
+      esc(lbl('Variation du % long sur 1 semaine', 'Change in % long over 1 week')) + '">' + txt + '</span>';
+  }
+  // Libellé du badge : « extrême acheteur / vendeur » seulement si le camp est
+  // majoritaire ; sinon on dit juste que l'autre camp est au plus bas sur 3 ans
+  function extLabel(st){
+    if(!st || !st.ext) return '';
+    if(st.ext === 'hi') return st.v >= 50 ? lbl('▲ Extrême acheteur', '▲ Extreme long') : lbl('▲ Short au plus bas (3 ans)', '▲ Shorts at 3-year low');
+    return st.v < 50 ? lbl('▼ Extrême vendeur', '▼ Extreme short') : lbl('▼ Long au plus bas (3 ans)', '▼ Longs at 3-year low');
+  }
+  function extHtml(st){
+    if(!st || !st.ext) return '<span class="pos-ext none"></span>';
+    var hi = st.ext === 'hi';
+    var tip = hi
+      ? lbl('% long dans les 10 % les plus hauts des 3 dernières années (' + st.n + ' rapports)', '% long in the top 10% of the last 3 years (' + st.n + ' reports)')
+      : lbl('% long dans les 10 % les plus bas des 3 dernières années (' + st.n + ' rapports)', '% long in the bottom 10% of the last 3 years (' + st.n + ' reports)');
+    return '<span class="pos-ext ' + (hi ? 'hi' : 'lo') + '" title="' + esc(tip) + '">' +
+      extLabel(st) + '</span>';
+  }
+  function barRow(cat, st){
+    var name = '<span class="pos-lbl" title="' + esc(lbl(cat.frLong, cat.enLong)) + '">' + esc(lbl(cat.fr, cat.en)) + '</span>';
+    if(!st) return '<div class="pos-row">' + name + '<span class="pos-none cb-muted">' + lbl('Pas de données', 'No data') + '</span></div>';
+    var w = Math.max(0, Math.min(100, st.v));
+    return '<div class="pos-row">' + name +
+      '<div class="pos-bar" role="img" aria-label="' + esc(pctTxt(st.v) + ' long / ' + pctTxt(100 - st.v) + ' short') + '"><i style="width:' + w.toFixed(1) + '%"></i></div>' +
+      '<span class="pos-pct mono"><b class="up">' + pctTxt(st.v) + ' long</b> / <b class="down">' + pctTxt(100 - st.v) + ' short</b></span>' +
+      chgHtml(st.d) + extHtml(st) + '</div>';
   }
 
-  // ── Rendu du tableau ───────────────────────────────────────────────────────
-  function idxCell(v){
-    if(v === null || v === undefined) return '<span class="cb-muted">—</span>';
-    var ext = v >= 90 ? ' hi' : (v <= 10 ? ' lo' : '');
-    var tip = v >= 90 ? lbl('Extrême haut (≥ 90) : positionnement acheteur record sur 3 ans', 'Extreme high (≥ 90): record long positioning over 3 years')
-            : v <= 10 ? lbl('Extrême bas (≤ 10) : positionnement vendeur record sur 3 ans', 'Extreme low (≤ 10): record short positioning over 3 years') : '';
-    return '<div class="cot-idx' + ext + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' +
-      '<span class="cot-idx-val mono">' + Math.round(v) + '</span>' +
-      '<span class="cot-idx-bar"><i style="left:' + Math.max(0, Math.min(100, v)) + '%"></i></span></div>';
-  }
+  // ── Rendu : une carte par devise ───────────────────────────────────────────
 
   function render(){
     var body = document.getElementById('cot-body');
@@ -964,44 +1015,33 @@
 
     if(upd) upd.textContent = lbl('Rapport du ', 'Report of ') + fmtDate(latestAll) + lbl(' · publié le ', ' · published ') + pubDate(latestAll);
 
-    var h = '<div class="cb-table-wrap"><table class="cb-table cot-table"><thead><tr>' +
-      '<th>' + lbl('Devise', 'Currency') + '</th>' +
-      '<th class="num">' + lbl('Net non-comm. (Legacy)', 'Net non-comm. (Legacy)') + '</th>' +
-      '<th class="num">' + lbl('Var. semaine', 'Weekly chg.') + '</th>' +
-      '<th>' + lbl('Indice COT 3 ans', 'COT index 3y') + '</th>' +
-      '<th class="num">' + lbl('Net leveraged funds', 'Net leveraged funds') + '</th>' +
-      '<th class="num">' + lbl('Var. semaine', 'Weekly chg.') + '</th>' +
-      '<th>' + lbl('Indice COT 3 ans', 'COT index 3y') + '</th>' +
-      '<th>' + lbl('Rapport', 'Report') + '</th>' +
-      '</tr></thead><tbody>';
+    var h = '<div class="pos-cards">';
     CURS.forEach(function(c){
       var s = data[c.cur] || [];
       var r = s[s.length - 1];
-      if(!r){
-        h += '<tr><td><span class="cb-flag">' + c.flag + '</span><span class="cb-cur">' + esc(curLabel(c.cur)) + '</span></td><td colspan="7" class="cb-muted">' + lbl('Pas de données', 'No data') + '</td></tr>';
-        return;
-      }
-      var iL = cotIndex(s, 'net'), iF = cotIndex(s, 'lev_net');
+      var open = selected === c.cur;
+      h += '<div class="pos-card' + (open ? ' open' : '') + '" data-cot="' + c.cur + '">' +
+        '<div class="pos-card-h"><span class="cb-flag">' + c.flag + '</span><b class="cb-cur">' + esc(curLabel(c.cur)) + '</b>' +
+        '<span class="cb-muted pos-contract">' + esc(lbl(c.fr, c.en)) + '</span>';
+      if(!r){ h += '</div><div class="pos-none cb-muted">' + lbl('Pas de données', 'No data') + '</div></div>'; return; }
       var stale = r.report_date < latestAll;
-      h += '<tr class="cb-row' + (selected === c.cur ? ' sel' : '') + '" data-cot="' + c.cur + '" tabindex="0">' +
-        '<td><span class="cb-flag">' + c.flag + '</span><span class="cb-cur">' + esc(curLabel(c.cur)) + '</span><div class="cb-subdate">' + esc(lbl(c.fr, c.en)) + '</div></td>' +
-        '<td class="num mono cot-net ' + cls(r.net) + '">' + fmtInt(r.net) + '</td>' +
-        '<td class="num mono"><span class="cb-bps ' + cls(r.change_week) + '">' + fmtInt(r.change_week, true) + '</span></td>' +
-        '<td>' + idxCell(iL[iL.length - 1]) + '</td>' +
-        '<td class="num mono cot-net ' + cls(r.lev_net) + '">' + fmtInt(r.lev_net) + '</td>' +
-        '<td class="num mono"><span class="cb-bps ' + cls(r.lev_change_week) + '">' + fmtInt(r.lev_change_week, true) + '</span></td>' +
-        '<td>' + idxCell(iF[iF.length - 1]) + '</td>' +
-        '<td class="mono' + (stale ? ' cot-stale' : '') + '"' + (stale ? ' title="' + esc(lbl('Rapport plus ancien que les autres', 'Older report than the others')) + '"' : '') + '>' + fmtDate(r.report_date) + '</td>' +
-      '</tr>';
+      h += '<span class="pos-date mono' + (stale ? ' cot-stale' : '') + '"' + (stale ? ' title="' + esc(lbl('Rapport plus ancien que les autres', 'Older report than the others')) + '"' : '') + '>' +
+        lbl('Rapport du ', 'Report of ') + fmtDate(r.report_date) + '</span></div>';
+      CATS.forEach(function(cat){
+        if(!cat.bar || (cat.tff && !hasTff)) return;
+        h += barRow(cat, catStat(s, cat));
+      });
+      h += '<button type="button" class="pos-det-btn" data-cot-det="' + c.cur + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+        '<span class="pos-caret">' + (open ? '▾' : '▸') + '</span> ' + lbl('Détails', 'Details') + '</button>';
+      if(open) h += '<div id="cot-detail"></div>';
+      h += '</div>';
     });
-    h += '</tbody></table></div>';
+    h += '</div>';
     h += '<div class="cb-source">' + lbl('Source : CFTC (Commitments of Traders, futures) · publié le ', 'Source: CFTC (Commitments of Traders, futures) · published ') +
       '<span class="mono">' + pubDate(latestAll) + '</span> · ' + lbl('positions au ', 'positions as of ') + '<span class="mono">' + fmtDate(latestAll) + '</span> · ' +
-      lbl('contrats · indice COT : 0 = plus bas sur 3 ans, 100 = plus haut ', 'contracts · COT index: 0 = 3-year low, 100 = 3-year high ') +
-      '(<span class="cot-key lo">≤ 10</span> <span class="cot-key hi">≥ 90</span> ' + lbl('extrêmes', 'extremes') + ') · ' +
-      lbl('clique sur une devise pour l’historique', 'click a currency for its history') + '</div>';
+      lbl('% long = longs ÷ (longs + shorts) · extrême = % long dans les 10 % les plus hauts ou bas des 3 dernières années · « Détails » : contrats et historique',
+          '% long = longs ÷ (longs + shorts) · extreme = % long in the top or bottom 10% of the last 3 years · “Details”: contracts and history') + '</div>';
     if(!hasTff) h += '<div class="cb-source"><b>' + lbl('Données TFF indisponibles (migration 006 non exécutée).', 'TFF data unavailable (migration 006 not run).') + '</b></div>';
-    h += '<div id="cot-detail"></div>';
     destroyCharts();
     body.innerHTML = h;
     renderDetail();
@@ -1027,34 +1067,28 @@
     destroyCharts();
     var s = selected && data ? (data[selected] || []) : [];
     if(!selected || !s.length){ box.innerHTML = ''; return; }
-    var m = META[selected] || {};
     var last = s[s.length - 1];
-    box.innerHTML = '<div class="cb-detail">' +
-      '<div class="cb-detail-head"><div><span class="cb-flag">' + (m.flag || '') + '</span><b>' + esc(curLabel(selected)) + '</b> · ' + esc(lbl(m.fr, m.en)) +
-        '<div class="cb-sub">' + lbl('Positions nettes sur 3 ans · dernier rapport ', 'Net positions over 3 years · latest report ') + '<span class="mono">' + fmtDate(last.report_date) + '</span></div></div>' +
-        '<button type="button" class="btn-ghost cb-detail-close" onclick="cotSelect(null)">✕</button></div>' +
+    var rowsH = CATS.filter(function(cat){ return hasTff || !cat.tff; }).map(function(cat){
+      var st = catStat(s, cat);
+      return '<tr><td>' + esc(lbl(cat.frLong, cat.enLong)) + '</td>' +
+        '<td class="num mono">' + fmtInt(last[cat.L]) + '</td><td class="num mono">' + fmtInt(last[cat.S]) + '</td>' +
+        '<td class="num mono cot-net ' + cls(last[cat.net]) + '">' + fmtInt(last[cat.net]) + '</td>' +
+        '<td class="num mono"><span class="cb-bps ' + cls(last[cat.chg]) + '">' + fmtInt(last[cat.chg], true) + '</span></td>' +
+        '<td class="num mono">' + (st ? pctTxt(st.v) : '—') + '</td><td class="num">' + (st ? chgHtml(st.d) : '—') + '</td></tr>';
+    }).join('');
+    box.innerHTML = '<div class="cb-detail pos-detail">' +
+      '<div class="cb-table-wrap"><table class="cb-table pos-raw"><thead><tr>' +
+        '<th>' + lbl('Catégorie', 'Category') + '</th><th class="num">Longs</th><th class="num">Shorts</th>' +
+        '<th class="num">Net</th><th class="num">' + lbl('Var. semaine (net)', 'Weekly chg. (net)') + '</th>' +
+        '<th class="num">% long</th><th class="num">' + lbl('Var. % long', '% long chg.') + '</th></tr></thead><tbody>' + rowsH + '</tbody></table></div>' +
+      '<div class="cb-sub pos-raw-note">' + lbl('En contrats · rapport du ', 'In contracts · report of ') + '<span class="mono">' + fmtDate(last.report_date) + '</span></div>' +
       legendHtml() +
-      '<div class="cb-chart-card"><div class="cb-chart-title">' + lbl('Position nette (contrats)', 'Net position (contracts)') + '</div><div class="cb-chart-box cot-net-box"><canvas id="cot-net"></canvas></div></div>' +
-      '<div class="cb-chart-card cot-idx-card"><div class="cb-chart-title">' + lbl('Indice COT 3 ans (0–100)', 'COT index 3y (0–100)') + '</div><div class="cb-chart-box cot-idx-box"><canvas id="cot-idx"></canvas></div></div>' +
+      '<div class="cb-chart-card"><div class="cb-chart-title">' + lbl('Position nette sur 3 ans (contrats)', 'Net position over 3 years (contracts)') + '</div><div class="cb-chart-box cot-net-box"><canvas id="cot-net"></canvas></div></div>' +
+      '<div class="cb-chart-card cot-idx-card"><div class="cb-chart-title">' + lbl('% long sur 3 ans', '% long over 3 years') + '</div><div class="cb-chart-box cot-idx-box"><canvas id="cot-idx"></canvas></div></div>' +
       '<div class="cb-source">' + lbl('Source : CFTC · publié le ', 'Source: CFTC · published ') + '<span class="mono">' + pubDate(last.report_date) + '</span></div>' +
       '</div>';
     drawCharts(s);
   }
-
-  // Zones « extrêmes » (< 10 et > 90) en fond du graphe de l'indice
-  var bandsPlugin = {
-    id: 'cotBands',
-    beforeDatasetsDraw: function(chart){
-      var y = chart.scales.y, a = chart.chartArea, ctx = chart.ctx;
-      if(!y || !a) return;
-      ctx.save();
-      ctx.fillStyle = 'rgba(48,209,88,.10)';
-      ctx.fillRect(a.left, y.getPixelForValue(100), a.right - a.left, y.getPixelForValue(90) - y.getPixelForValue(100));
-      ctx.fillStyle = 'rgba(255,69,58,.10)';
-      ctx.fillRect(a.left, y.getPixelForValue(10), a.right - a.left, y.getPixelForValue(0) - y.getPixelForValue(10));
-      ctx.restore();
-    }
-  };
 
   function drawCharts(all){
     if(!chartOk()) return;
@@ -1062,7 +1096,10 @@
     var cut = utc(all[all.length - 1].report_date) - WINDOW_DAYS * 86400000, from = 0;
     while(from < all.length - 1 && utc(all[from].report_date) < cut) from++;
     var s = all.slice(from);
-    var idxOf = function(key){ return cotIndex(all, key).slice(from); };
+    var pctSeries = function(netKey){
+      var cat = CATS.filter(function(c){ return c.net === netKey; })[0];
+      return s.map(function(r){ var v = cat ? pctOf(r, cat) : null; return v === null ? null : Math.round(v * 10) / 10; });
+    };
     var d = { color: '#aeaeb2', grid: 'rgba(255,255,255,.06)', font: { family: "'JetBrains Mono','SF Mono',Menlo,monospace", size: 11 } };
     var narrow = window.innerWidth < 640;
     var labels = s.map(function(r){ return fmtDay(utc(r.report_date), { day: undefined, month: 'short', year: '2-digit' }); });
@@ -1085,12 +1122,12 @@
     var cvI = document.getElementById('cot-idx');
     if(cvI) charts.push(new Chart(cvI, {
       type: 'line',
-      data: { labels: labels, datasets: ser.map(function(x){ return ds(x, idxOf(x.key)); }) },
+      data: { labels: labels, datasets: ser.map(function(x){ return ds(x, pctSeries(x.key)); }) },
       options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { display: false }, tooltip: { callbacks: { title: tipTitle, label: function(c){ return c.dataset.label + ' : ' + Math.round(c.parsed.y); } } } },
-        scales: { y: { min: 0, max: 100, ticks: { color: d.color, font: d.font, stepSize: 10, autoSkip: false, callback: function(v){ return (v === 0 || v === 10 || v === 50 || v === 90 || v === 100) ? v : ''; } }, grid: { color: d.grid } },
-                  x: xAxis } },
-      plugins: [bandsPlugin]
+        plugins: { legend: { display: false }, tooltip: { callbacks: { title: tipTitle, label: function(c){ return c.dataset.label + ' : ' + Math.round(c.parsed.y) + ' % long'; } } } },
+        scales: { y: { min: 0, max: 100, ticks: { color: d.color, font: d.font, stepSize: 25, callback: function(v){ return v + ' %'; } },
+                       grid: { color: function(c){ return c.tick && c.tick.value === 50 ? 'rgba(255,255,255,.28)' : d.grid; } } },
+                  x: xAxis } }
     }));
   }
 
@@ -1214,9 +1251,8 @@
 
   function select(cur){
     selected = (cur && cur !== selected) ? cur : null;
-    document.querySelectorAll('.cot-table .cb-row').forEach(function(tr){ tr.classList.toggle('sel', tr.getAttribute('data-cot') === selected); });
-    renderDetail();
-    if(selected){ var box = document.getElementById('cot-detail'); if(box && box.scrollIntoView) try { box.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch(e){} }
+    render();   // un seul volet « Détails » ouvert à la fois, placé dans sa carte
+    if(selected){ var card = document.querySelector('.pos-card[data-cot="' + selected + '"]'); if(card && card.scrollIntoView) try { card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch(e){} }
   }
 
   // ── Fenêtre admin : collecte manuelle + journal ────────────────────────────
@@ -1320,12 +1356,8 @@
     if(t && t.id === 'cot-admin-btn'){ openAdmin(); return; }
     var leg = t && t.closest ? t.closest('.cot-leg') : null;
     if(leg){ toggleSeries(leg.getAttribute('data-series')); return; }
-    var tr = t && t.closest ? t.closest('.cot-table .cb-row') : null;
-    if(tr) select(tr.getAttribute('data-cot'));
-  });
-  document.addEventListener('keydown', function(e){
-    var el = e.target;
-    if((e.key === 'Enter' || e.key === ' ') && el && el.matches && el.matches('.cot-table .cb-row')){ e.preventDefault(); select(el.getAttribute('data-cot')); }
+    var det = t && t.closest ? t.closest('[data-cot-det]') : null;   // bouton : Entrée / Espace natifs
+    if(det) select(det.getAttribute('data-cot-det'));
   });
 
   try {
@@ -1339,8 +1371,9 @@
     });
   } catch(e){}
 
-  // Lecture seule pour la Vue d'ensemble : devises en positionnement extrême
-  // (indice COT 3 ans ≤ 10 ou ≥ 90, Legacy ou leveraged funds) au dernier rapport
+  // Lecture seule pour la Vue d'ensemble : devises en positionnement extrême au
+  // dernier rapport, même règle que la page Positionnement (% long dans les 10 %
+  // les plus hauts / bas des 3 dernières années ; spéculateurs ou leveraged funds)
   function extremes(){
     if(!getUser()) return { ready: false, list: [] };
     if(loadError) return { ready: true, error: true, list: [] };
@@ -1349,14 +1382,16 @@
     CURS.forEach(function(c){
       var s = data[c.cur]; if(!s || !s.length) return;
       var d = s[s.length - 1].report_date; if(!last || d > last) last = d;
-      [['net', 'Legacy'], ['lev_net', 'Leveraged funds']].forEach(function(k){
-        if(k[0] === 'lev_net' && !hasTff) return;
-        var idx = cotIndex(s, k[0]), v = idx[idx.length - 1];
-        if(v === null || v === undefined) return;
-        if(v <= 10 || v >= 90) list.push({ cur: c.cur, flag: c.flag, cat: k[1], idx: v, idxHtml: idxCell(v) });
+      CATS.forEach(function(cat){
+        if(!cat.bar || (cat.tff && !hasTff)) return;
+        var st = catStat(s, cat);
+        if(!st || !st.ext) return;
+        var hi = st.ext === 'hi';
+        list.push({ cur: c.cur, flag: c.flag, cat: lbl(cat.fr, cat.en), hi: hi, share: st.share, pct: st.v, label: extLabel(st),
+          idxHtml: '<span class="mono ' + (hi ? 'up' : 'down') + '">' + pctTxt(st.v) + ' long</span>' });
       });
     });
-    list.sort(function(a, b){ return Math.abs(b.idx - 50) - Math.abs(a.idx - 50); });
+    list.sort(function(a, b){ return a.share - b.share; });
     return { ready: true, list: list, date: last, dateTxt: last ? fmtDate(last) : '' };
   }
   window.cotExtremes = extremes;
@@ -2789,12 +2824,12 @@
     else if(d.error) body = FAILED();
     else if(!d.list.length) body = state(lbl('Aucun positionnement extrême cette semaine.', 'No extreme positioning this week.'));
     else body = '<div class="ov-rows">' + d.list.map(function(x){
-      var hi = x.idx >= 90;
+      var hi = x.hi;
       return '<div class="ov-row ov-cot-row"><span class="ov-cur"><span class="cb-flag">' + x.flag + '</span><b>' + esc(x.cur) + '</b></span>' +
         '<span class="cb-muted">' + esc(x.cat) + '</span><span>' + x.idxHtml + '</span>' +
-        '<span class="ov-ext ' + (hi ? 'up' : 'down') + '">' + (hi ? lbl('Extrême acheteur', 'Extreme long') : lbl('Extrême vendeur', 'Extreme short')) + '</span></div>';
+        '<span class="ov-ext ' + (hi ? 'up' : 'down') + '">' + esc(x.label) + '</span></div>';
     }).join('') + '</div>';
-    var foot = d.dateTxt ? lbl('Indice COT 3 ans ≤ 10 ou ≥ 90 · positions au ', '3-year COT index ≤ 10 or ≥ 90 · positions as of ') + '<span class="mono">' + esc(d.dateTxt) + '</span>' : '';
+    var foot = d.dateTxt ? lbl('% long dans les 10 % les plus hauts ou bas des 3 dernières années · positions au ', '% long in the top or bottom 10% of the last 3 years · positions as of ') + '<span class="mono">' + esc(d.dateTxt) + '</span>' : '';
     return card('ov-cot', 'mk-cot', lbl('COT — positionnements extrêmes', 'COT — extreme positioning'), body, foot);
   }
 

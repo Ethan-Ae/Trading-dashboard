@@ -193,24 +193,57 @@ body[data-space="markets"] .topbar-right > .btn-add { display: none !important; 
 .cot-net { font-weight: 700; }
 .cot-net.up { color: var(--green); }
 .cot-net.down { color: var(--red); }
-.cot-idx { display: flex; align-items: center; gap: 8px; min-width: 112px; }
-.cot-idx-val { width: 26px; text-align: right; font-weight: 600; color: var(--text2); }
-.cot-idx-bar {
-  position: relative; flex: 1; height: 6px; min-width: 70px; border-radius: 4px;
-  background: linear-gradient(90deg, rgba(255,69,58,.35) 0 10%, var(--bg3) 10% 90%, rgba(48,209,88,.35) 90% 100%);
-}
-.cot-idx-bar i {
-  position: absolute; top: -3px; width: 4px; height: 12px; margin-left: -2px;
-  border-radius: 2px; background: var(--text2);
-}
-.cot-idx.hi .cot-idx-val { color: var(--green); }
-.cot-idx.hi .cot-idx-bar i { background: var(--green); box-shadow: 0 0 0 2px rgba(48,209,88,.25); }
-.cot-idx.lo .cot-idx-val { color: var(--red); }
-.cot-idx.lo .cot-idx-bar i { background: var(--red); box-shadow: 0 0 0 2px rgba(255,69,58,.25); }
 .cot-stale { color: var(--orange); }
-.cot-key { font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace; padding: 0 5px; border-radius: 4px; }
-.cot-key.lo { color: var(--red); background: rgba(255,69,58,.12); }
-.cot-key.hi { color: var(--green); background: rgba(48,209,88,.12); }
+
+/* Cartes par devise : barres % long / % short */
+.pos-cards { display: grid; gap: 10px; }
+.pos-card { min-width: 0; background: var(--bg2); border: 1px solid var(--sep); border-radius: 12px; padding: 12px 14px 8px; }
+.pos-card.open { border-color: rgba(255,159,10,.45); }
+.pos-card-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.pos-card-h .cb-cur { font-size: .92rem; }
+.pos-contract { font-size: .72rem; }
+.pos-date { margin-left: auto; font-size: .72rem; color: var(--text3); }
+.pos-row {
+  display: grid; align-items: center; gap: 10px; padding: 4px 0;
+  grid-template-columns: 118px minmax(120px, 1fr) 150px 56px 132px;
+}
+.pos-lbl { font-size: .78rem; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pos-bar { height: 10px; border-radius: 5px; overflow: hidden; background: rgba(255,69,58,.55); }
+.pos-bar i { display: block; height: 100%; background: var(--green); border-right: 2px solid var(--bg2); }
+.pos-pct { font-size: .76rem; white-space: nowrap; color: var(--text3); }
+.pos-pct b { font-weight: 600; }
+.pos-pct .up { color: var(--green); }
+.pos-pct .down { color: var(--red); }
+.pos-chg { font-size: .76rem; font-weight: 600; text-align: right; white-space: nowrap; }
+.pos-chg.up { color: var(--green); }
+.pos-chg.down { color: var(--red); }
+.pos-chg.flat { color: var(--text3); }
+.pos-ext { font-size: .72rem; font-weight: 700; white-space: nowrap; justify-self: start; padding: 2px 8px; border-radius: 999px; }
+.pos-ext.hi { color: var(--green); background: rgba(48,209,88,.14); }
+.pos-ext.lo { color: var(--red); background: rgba(255,69,58,.14); }
+.pos-ext.none { padding: 0; }
+.pos-none { font-size: .78rem; }
+.pos-det-btn {
+  margin-top: 4px; padding: 4px 0; background: none; border: 0; cursor: pointer;
+  font: inherit; font-size: .76rem; color: var(--text3);
+}
+.pos-det-btn:hover { color: var(--text); }
+.pos-det-btn:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; border-radius: 4px; }
+.pos-caret { display: inline-block; width: 10px; }
+.pos-detail { margin: 6px 0 6px; min-width: 0; padding: 14px; }
+.pos-detail .cb-table-wrap { overflow-x: auto; }
+.pos-raw td:first-child { white-space: nowrap; }
+.pos-raw-note { margin: 4px 0 12px; }
+
+@media (max-width: 760px) {
+  .pos-row { grid-template-columns: 1fr auto; gap: 4px 10px; padding: 6px 0; }
+  .pos-lbl { grid-column: 1; }
+  .pos-chg { grid-column: 2; grid-row: 1; }
+  .pos-bar { grid-column: 1 / -1; }
+  .pos-pct { grid-column: 1; }
+  .pos-ext { grid-column: 2; justify-self: end; }
+  .pos-ext.none { display: none; }
+}
 
 .cot-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .cot-leg {
@@ -417,6 +450,8 @@ body:not(.md-allowed) .topbar .nav-pill[data-mk-page="mk-macro"] { display: none
 .ov-rate { text-align: right; }
 .ov-date { white-space: nowrap; }
 .ov-cot-row { grid-template-columns: 70px minmax(0, 1fr) minmax(90px, 1.2fr) auto; }
+.ov-cot-row .mono.up { color: var(--green); }
+.ov-cot-row .mono.down { color: var(--red); }
 .ov-ext { font-size: .74rem; font-weight: 700; white-space: nowrap; }
 .ov-ext.up { color: var(--green); }
 .ov-ext.down { color: var(--red); }
