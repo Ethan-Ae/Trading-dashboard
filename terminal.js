@@ -21,6 +21,8 @@
       icon: '<path d="M3 8l7-4 7 4M4 8v7M8 8v7M12 8v7M16 8v7M3 16h14"/>' },
     { id: 'mk-cot',      fr: 'Positionnement',    en: 'Positioning',
       icon: '<path d="M4 16V9M8 16V5M12 16v-5M16 16V7"/>' },
+    { id: 'mk-season',   fr: 'Saisonnalité',      en: 'Seasonality',
+      icon: '<rect x="3" y="4" width="14" height="13" rx="2"/><path d="M6 13v-2M9 13V9M12 13v-3M15 13V8"/>' },
     { id: 'mk-country',  fr: 'Macro par pays',    en: 'Macro by country',
       icon: '<circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c2.2 2.2 2.2 12.8 0 15M10 2.5c-2.2 2.2-2.2 12.8 0 15"/>' },
     { id: 'mk-calendar', fr: 'Calendrier',        en: 'Calendar',
@@ -205,6 +207,7 @@
     if(page === 'mk-overview' && window.ovOnShow) window.ovOnShow();
     if(page === 'mk-calendar' && window.calOnShow) window.calOnShow();
     if(page === 'mk-news' && window.newsOnShow) window.newsOnShow();
+    if(page === 'mk-season' && window.ssOnShow) window.ssOnShow();
     if(window.freshRefresh) window.freshRefresh();
     if(space !== currentSpace){
       currentSpace = space;
@@ -3293,4 +3296,332 @@
   window.calRender = calRender;
   window.newsOnShow = newsOnShow;
   window.newsRender = newsRender;
+})();
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  MARCHÉS › SAISONNALITÉ (taux de change de référence de la BCE)
+//  Comportement moyen de chaque paire, mois par mois, depuis 1999.
+//  Données UNIQUEMENT via /api/seasonality (serveur : compte admin, ou réglage
+//  app_settings.seasonality_public). Aucune écriture hors réglage admin.
+//  Licence BCE : citer la source, dire que les données sont gratuites sur
+//  ecb.europa.eu et que les chiffres sont des calculs (mention sous la page).
+// ═════════════════════════════════════════════════════════════════════════════
+(function(){
+  'use strict';
+  var API = '/api/seasonality';
+  var PAGE_ID = 'page-mk-season';
+  var allowed = null, isAdmin = false, isPublic = false, accessFor = null;
+  var data = null, meta = null, loading = false, loadError = null;
+  var pair = 'EUR/USD', win = 'all';
+  var lastLog = null;
+
+  function lbl(fr, en){ return (typeof L === 'function') ? L(fr, en) : fr; }
+  function isEn(){ return lbl('fr', 'en') === 'en'; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function getSb(){ try { return (typeof sb !== 'undefined') ? sb : null; } catch(e){ return null; } }
+  function getUser(){ try { return (typeof currentUser !== 'undefined') ? currentUser : null; } catch(e){ return null; } }
+  function locale(){ return lbl('fr-FR', 'en-US'); }
+  function onPage(){ return typeof currentPage !== 'undefined' && currentPage === 'mk-season'; }
+  function num(v){ return v !== null && v !== undefined && Number.isFinite(Number(v)); }
+  function MONTHS(){ return isEn() ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] : ['Janv.','Févr.','Mars','Avr.','Mai','Juin','Juil.','Août','Sept.','Oct.','Nov.','Déc.']; }
+  function MONTHS_LONG(){ return isEn() ? ['January','February','March','April','May','June','July','August','September','October','November','December'] : ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre']; }
+  function pct(v, d){
+    if(!num(v)) return '—';
+    v = Number(v); d = d === undefined ? 1 : d;
+    var s = Math.abs(v).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d });
+    var zero = Number(s.replace(',', '.')) === 0;
+    return (zero ? '' : (v < 0 ? '−' : '+')) + s + lbl(' %', '%');
+  }
+  function tone(v){ return !num(v) ? 'flat' : (v > 0 ? 'up' : (v < 0 ? 'down' : 'flat')); }
+  function arrow(v){ return !num(v) ? '' : (v > 0 ? '▲' : (v < 0 ? '▼' : '■')); }
+  function fmtDay(iso){ return iso ? new Date(iso.slice(0, 10) + 'T00:00:00Z').toLocaleDateString(locale(), { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
+  function fmtMonth(ym){ return ym ? new Date(ym + '-01T00:00:00Z').toLocaleDateString(locale(), { timeZone: 'UTC', month: 'long', year: 'numeric' }) : ''; }
+  function state(txt){ return '<div class="ov-state">' + txt + '</div>'; }
+
+  async function accessToken(){
+    var client = getSb(); if(!client) return null;
+    var r = await client.auth.getSession();
+    return (r && r.data && r.data.session) ? r.data.session.access_token : null;
+  }
+  async function authedFetch(url, opts){
+    var token = await accessToken();
+    if(!token) throw new Error(lbl('Session expirée — reconnecte-toi.', 'Session expired — please log in again.'));
+    opts = opts || {};
+    opts.headers = Object.assign({ Authorization: 'Bearer ' + token }, opts.headers || {});
+    var res = await fetch(url, opts);
+    var d = await res.json().catch(function(){ return {}; });
+    if(!res.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + res.status));
+    return d;
+  }
+
+  // ── Page (remplace l'emplacement vide créé par le module Espaces) ───────────
+  function ensurePage(){
+    var page = document.getElementById(PAGE_ID);
+    if(!page || page.getAttribute('data-ss')) return page;
+    page.setAttribute('data-ss', '1');
+    page.innerHTML =
+      '<div class="mk-head mk-head-row">' +
+        '<div><div class="mk-title" id="ss-title"></div><div class="mk-sub" id="ss-sub"></div></div>' +
+        '<button type="button" class="btn-ghost cb-edit-btn" id="ss-admin-btn" style="display:none"></button>' +
+      '</div>' +
+      '<div id="ss-body"></div>';
+    return page;
+  }
+
+  // ── Accès (menu + page) ────────────────────────────────────────────────────
+  function applyAccess(d){
+    isAdmin = !!d.admin; isPublic = !!d.public; allowed = !!d.allowed;
+    if(!allowed){ data = null; meta = null; }          // jamais de données gardées pour un compte non autorisé
+    document.body.classList.toggle('ss-allowed', allowed);
+    var b = document.getElementById('ss-admin-btn'); if(b) b.style.display = isAdmin ? '' : 'none';
+  }
+  async function checkAccess(force){
+    var u = getUser();
+    if(!u){ accessFor = null; applyAccess({}); allowed = null; return; }
+    if(accessFor === u.id && !force) return;
+    accessFor = u.id;
+    try { applyAccess(await authedFetch(API + '?check=1')); }
+    catch(e){ accessFor = null; applyAccess({}); }      // en cas de doute : fermé
+    if(allowed === false && onPage()){
+      var ov = document.querySelector('.topbar .nav-pill[data-mk-page="mk-overview"]');
+      if(ov) ov.click();
+    }
+    render();
+  }
+
+  async function load(force){
+    if(!getUser() || loading){ render(); return; }
+    if(data && !force){ render(); return; }
+    loading = true; loadError = null; render();
+    try {
+      var d = await authedFetch(API);
+      applyAccess(d);
+      if(!d.allowed){ data = null; return; }
+      data = d.data; meta = { stale: !!d.stale, fetchedAt: d.fetchedAt };
+      if(!data.pairs[pair]) pair = data.order[0];
+    } catch(e){
+      console.error('[Saisonnalité] lecture échec', e);
+      loadError = e;
+    } finally { loading = false; render(); }
+  }
+
+  // ── Rendu ──────────────────────────────────────────────────────────────────
+  function curMonthIdx(){ return new Date().getMonth(); }
+
+  function headline(p){
+    var m = curMonthIdx(), s = p.stats[win][m], ml = MONTHS_LONG()[m];
+    if(!s || !s.n) return '';
+    var up = s.up, n = s.n, down = n - up;
+    var main = up >= down
+      ? lbl('En ' + ml + ', ' + esc(pair) + ' a monté <b>' + up + ' années sur ' + n + '</b> (' + s.upPct + ' %)',
+            'In ' + ml + ', ' + esc(pair) + ' rose in <b>' + up + ' years out of ' + n + '</b> (' + s.upPct + '%)')
+      : lbl('En ' + ml + ', ' + esc(pair) + ' a baissé <b>' + down + ' années sur ' + n + '</b> (' + (100 - s.upPct) + ' %)',
+            'In ' + ml + ', ' + esc(pair) + ' fell in <b>' + down + ' years out of ' + n + '</b> (' + (100 - s.upPct) + '%)');
+    main += lbl(', avec une variation moyenne de ', ', with an average change of ') + '<b class="ss-' + tone(s.avg) + '">' + pct(s.avg, 2) + '</b>.';
+    var live = p.current[m], liveTxt = '';
+    if(num(live)){
+      var asOf = data.liveDate && data.liveMonth === (data.year + '-' + String(m + 1).padStart(2, '0')) ? data.liveDate : null;
+      liveTxt = '<div class="ss-live">' + lbl(ml.charAt(0).toUpperCase() + ml.slice(1) + ' ' + data.year + ' à ce jour', ml.charAt(0).toUpperCase() + ml.slice(1) + ' ' + data.year + ' so far') +
+        ' : <b class="ss-' + tone(live) + '">' + arrow(live) + ' ' + pct(live, 2) + '</b>' +
+        (asOf ? ' <span class="ss-muted">(' + lbl('cours BCE du ', 'ECB rate of ') + esc(fmtDay(asOf)) + ')</span>' : '') + '</div>';
+    }
+    return '<div class="ov-card ss-head"><div class="ss-now">▶ ' + main + '</div>' + liveTxt +
+      '<div class="ss-warn">' + lbl('Moyenne du passé, pas une prévision : chaque année est différente.', 'Past average, not a forecast: every year is different.') + '</div></div>';
+  }
+
+  function grid(p){
+    var st = p.stats[win], m0 = curMonthIdx(), M = MONTHS();
+    var max = 0; st.forEach(function(s){ if(num(s.avg)) max = Math.max(max, Math.abs(s.avg)); });
+    var th = '<th></th>' + M.map(function(x, i){ return '<th class="' + (i === m0 ? 'ss-cur' : '') + '">' + x + '</th>'; }).join('');
+    var bars = '<th class="ss-rh">' + lbl('Variation moyenne', 'Average change') + '</th>' + st.map(function(s, i){
+      var h = (num(s.avg) && max) ? Math.max(2, Math.round(Math.abs(s.avg) / max * 34)) : 0;
+      return '<td class="' + (i === m0 ? 'ss-cur' : '') + '"><div class="ss-bar"><i class="' + tone(s.avg) + '" style="height:' + h + 'px"></i></div>' +
+        '<span class="ss-' + tone(s.avg) + '">' + pct(s.avg) + '</span></td>';
+    }).join('');
+    var ups = '<th class="ss-rh">' + lbl('Années en hausse', 'Years up') + '</th>' + st.map(function(s, i){
+      return '<td class="' + (i === m0 ? 'ss-cur' : '') + '"><span class="' + (num(s.upPct) ? (s.upPct >= 60 ? 'ss-up' : (s.upPct <= 40 ? 'ss-down' : '')) : '') + '">' +
+        (num(s.upPct) ? s.upPct + lbl(' %', '%') : '—') + '</span><small>' + (s.n ? s.up + '/' + s.n : '') + '</small></td>';
+    }).join('');
+    var cur = '<th class="ss-rh">' + data.year + '</th>' + p.current.map(function(v, i){
+      var live = i === m0 && data.liveMonth === (data.year + '-' + String(i + 1).padStart(2, '0'));
+      return '<td class="' + (i === m0 ? 'ss-cur' : '') + '">' + (num(v) ? '<span class="ss-' + tone(v) + '">' + arrow(v) + ' ' + pct(Math.abs(v)).replace(/^\+/, '') + '</span>' +
+        (live ? '<small>' + lbl('en cours', 'so far') + '</small>' : '') : '<span class="ss-muted">·</span>') + '</td>';
+    }).join('');
+    var w = data.windows[win];
+    return '<div class="ov-card"><div class="ov-card-h"><span>' + esc(pair) + ' — ' + lbl('mois par mois', 'month by month') + '</span>' +
+      '<span class="ss-muted">' + w[0] + '–' + w[1] + '</span></div>' +
+      '<div class="ss-scroll"><table class="ss-table"><thead><tr>' + th + '</tr></thead><tbody><tr>' + bars + '</tr><tr>' + ups + '</tr><tr class="ss-yr">' + cur + '</tr></tbody></table></div>' +
+      '<div class="ss-note">' + lbl('Variation = cours de fin de mois / cours de fin du mois précédent. Le mois en cours est surligné.',
+        'Change = month-end rate / previous month-end rate. The current month is highlighted.') + '</div></div>';
+  }
+
+  function heat(){
+    var m0 = curMonthIdx(), M = MONTHS(), max = 0;
+    data.majors.forEach(function(k){ (data.pairs[k] ? data.pairs[k].stats[win] : []).forEach(function(s){ if(num(s.avg)) max = Math.max(max, Math.abs(s.avg)); }); });
+    var rows = data.majors.filter(function(k){ return data.pairs[k]; }).map(function(k){
+      return '<tr class="ss-hrow' + (k === pair ? ' sel' : '') + '" data-ss-pair="' + esc(k) + '" tabindex="0"><th>' + esc(k) + '</th>' +
+        data.pairs[k].stats[win].map(function(s, i){
+          var a = (num(s.avg) && max) ? (0.10 + 0.55 * Math.abs(s.avg) / max).toFixed(2) : 0;
+          var bg = !num(s.avg) || s.avg === 0 ? 'transparent' : (s.avg > 0 ? 'rgba(48,209,88,' + a + ')' : 'rgba(255,69,58,' + a + ')');
+          return '<td class="' + (i === m0 ? 'ss-cur' : '') + '" style="background:' + bg + '" title="' + esc(k + ' · ' + MONTHS_LONG()[i] + ' : ' + pct(s.avg, 2) + ' · ' + (num(s.upPct) ? s.upPct + ' %' : '—')) + '">' + pct(s.avg).replace(/\s?%$/, '') + '</td>';
+        }).join('') + '</tr>';
+    }).join('');
+    return '<div class="ov-card"><div class="ov-card-h"><span>' + lbl('Les 7 majeures — variation moyenne (%)', 'The 7 majors — average change (%)') + '</span>' +
+      '<span class="ss-muted">' + lbl('clique une ligne', 'click a row') + '</span></div>' +
+      '<div class="ss-scroll"><table class="ss-heat"><thead><tr><th></th>' + M.map(function(x, i){ return '<th class="' + (i === m0 ? 'ss-cur' : '') + '">' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+  }
+
+  function details(p){
+    var st = p.stats[win], ML = MONTHS_LONG();
+    var rows = st.map(function(s, i){
+      return '<tr><th>' + ML[i] + '</th><td>' + pct(s.avg, 2) + '</td><td>' + pct(s.med, 2) + '</td><td>' + (s.n ? s.up + ' / ' + s.n : '—') + '</td>' +
+        '<td>' + (s.best ? pct(s.best.v, 2) + ' <span class="ss-muted">(' + s.best.y + ')</span>' : '—') + '</td>' +
+        '<td>' + (s.worst ? pct(s.worst.v, 2) + ' <span class="ss-muted">(' + s.worst.y + ')</span>' : '—') + '</td></tr>';
+    }).join('');
+    var last = num(p.last) ? Number(p.last).toLocaleString(locale(), { maximumFractionDigits: p.last > 20 ? 3 : 5 }) : '—';
+    return '<details class="ov-card ss-details"><summary>' + lbl('Détails', 'Details') + '</summary>' +
+      '<div class="ss-scroll"><table class="ss-dtable"><thead><tr><th></th><th>' + lbl('Moyenne', 'Average') + '</th><th>' + lbl('Médiane', 'Median') + '</th><th>' + lbl('En hausse', 'Up') + '</th>' +
+      '<th>' + lbl('Meilleure année', 'Best year') + '</th><th>' + lbl('Pire année', 'Worst year') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="ss-note">' + lbl('Dernier cours BCE de ', 'Latest ECB rate for ') + esc(pair) + ' : <span class="mono">' + esc(last) + '</span> (' +
+        esc(data.liveDate ? fmtDay(data.liveDate) : lbl('fin ', 'end of ') + fmtMonth(data.lastMonth)) + ') · ' +
+        lbl('historique de ', 'history from ') + esc(fmtMonth(data.firstMonth)) + lbl(' à ', ' to ') + esc(fmtMonth(data.lastMonth)) + '. ' +
+        lbl('Les paires sans euro sont calculées à partir des cours de l’euro (ex. GBP/USD = EUR/USD ÷ EUR/GBP). Cours fixés vers 14 h 10 (heure de Francfort) : ils peuvent différer des cours du marché.',
+            'Pairs without the euro are derived from euro rates (e.g. GBP/USD = EUR/USD ÷ EUR/GBP). Rates are set around 2:10 pm Frankfurt time and may differ from market prices.') +
+      '</div></details>';
+  }
+
+  function controls(){
+    var opts = function(list){ return list.map(function(k){ return '<option value="' + esc(k) + '"' + (k === pair ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join(''); };
+    var crosses = data.order.filter(function(k){ return data.majors.indexOf(k) < 0; });
+    var w = data.windows;
+    return '<div class="ss-ctrl"><select id="ss-pair" class="ss-select" aria-label="' + lbl('Paire', 'Pair') + '">' +
+      '<optgroup label="' + lbl('Majeures', 'Majors') + '">' + opts(data.majors) + '</optgroup>' +
+      '<optgroup label="' + lbl('Croisées', 'Crosses') + '">' + opts(crosses) + '</optgroup></select>' +
+      '<div class="ss-seg" role="tablist">' +
+        '<button type="button" data-ss-win="all" class="' + (win === 'all' ? 'active' : '') + '">' + lbl('Depuis ', 'Since ') + w.all[0] + '</button>' +
+        '<button type="button" data-ss-win="y10" class="' + (win === 'y10' ? 'active' : '') + '">' + lbl('10 ans', '10 years') + '</button>' +
+      '</div></div>';
+  }
+
+  function source(){
+    return '<div class="cb-source">' + lbl('Source : ', 'Source: ') + '<b>' + lbl('BCE', 'ECB') + '</b> — ' +
+      lbl('taux de change de référence de l’euro (cours de fin de mois). Variations moyennes calculées par OneRtrade à partir de ces cours. Ces données sont disponibles gratuitement sur ',
+          'euro foreign exchange reference rates (month-end rates). Average changes computed by OneRtrade from these rates. This data is available free of charge at ') +
+      '<a href="https://data.ecb.europa.eu/data/datasets/EXR" target="_blank" rel="noopener noreferrer">ecb.europa.eu</a>.' +
+      (meta && meta.stale ? ' <span class="ss-down">⚠ ' + lbl('BCE momentanément injoignable : données du ', 'ECB temporarily unreachable: data from ') + esc(fmtDay(meta.fetchedAt)) + '.</span>' : '') +
+      '</div>';
+  }
+
+  function render(){
+    var page = ensurePage(); if(!page) return;
+    var t = document.getElementById('ss-title'); if(t) t.textContent = lbl('Saisonnalité', 'Seasonality');
+    var sub = document.getElementById('ss-sub');
+    if(sub) sub.textContent = lbl('Comment chaque paire a évolué en moyenne, mois par mois. Une moyenne passée n’est pas une prévision.',
+      'How each pair has moved on average, month by month. A past average is not a forecast.');
+    var ab = document.getElementById('ss-admin-btn'); if(ab){ ab.textContent = '⚙️ Admin'; ab.style.display = isAdmin ? '' : 'none'; }
+    var body = document.getElementById('ss-body'); if(!body) return;
+    if(!getUser()){ body.innerHTML = state(lbl('Connecte-toi pour voir la saisonnalité.', 'Log in to see seasonality.')); return; }
+    if(allowed === false){ body.innerHTML = state(lbl('Cette page n’est pas encore disponible.', 'This page is not available yet.')); return; }
+    if(loadError){ body.innerHTML = state(lbl('Source BCE momentanément indisponible. Réessaie plus tard.', 'ECB source temporarily unavailable. Please try again later.') + ' <button type="button" class="btn-ghost" id="ss-retry">' + lbl('Réessayer', 'Retry') + '</button>'); return; }
+    if(!data){ body.innerHTML = state(lbl('Chargement…', 'Loading…')); return; }
+    var p = data.pairs[pair];
+    body.innerHTML = controls() + headline(p) + grid(p) + heat() + details(p) + source();
+  }
+
+  // ── Administration (ouverture aux clients) ─────────────────────────────────
+  function logHtml(){
+    if(!lastLog) return '<div class="cb-status cb-muted">' + lbl('Pas encore de lecture enregistrée', 'No fetch recorded yet') + '</div>';
+    var when = new Date(lastLog.ran_at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    var c = lastLog.status === 'ok' ? 'cb-ok' : (lastLog.status === 'partial' ? 'cb-warn' : 'cb-err');
+    return '<div class="cb-status"><span class="' + c + '">' + esc(lastLog.status) + '</span> · ' + esc(when) +
+      (lastLog.error ? '<br><span class="cb-err">' + esc(lastLog.error) + '</span>' : '') + '</div>';
+  }
+  async function loadLog(){
+    var client = getSb(); if(!client) return;
+    try {
+      var r = await client.from('data_fetch_log').select('ran_at, status, rows, error').eq('job', 'ecb-fx').order('ran_at', { ascending: false }).limit(1);
+      lastLog = (!r.error && r.data && r.data[0]) || null;
+    } catch(e){ lastLog = null; }
+    var el = document.getElementById('ss-log'); if(el) el.innerHTML = logHtml();
+  }
+  async function setPublic(cb){
+    var msg = document.getElementById('ss-public-msg'), want = cb.checked;
+    if(want && !confirm(lbl('Ouvrir la Saisonnalité à TOUS les clients ?', 'Open Seasonality to ALL customers?'))){ cb.checked = false; return; }
+    cb.disabled = true; msg.className = 'cb-form-msg'; msg.textContent = lbl('Enregistrement…', 'Saving…');
+    try {
+      var d = await authedFetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ public: want }) });
+      isPublic = !!d.public;
+      msg.className = 'cb-form-msg ok';
+      msg.textContent = isPublic ? lbl('✓ Visible par les clients', '✓ Visible to customers') : lbl('✓ Visible uniquement par toi', '✓ Visible to you only');
+    } catch(e){
+      cb.checked = !want; msg.className = 'cb-form-msg err'; msg.textContent = lbl('Erreur : ', 'Error: ') + (e.message || e);
+    } finally { cb.disabled = false; }
+  }
+  function openAdmin(){
+    if(!isAdmin) return;
+    var ov = document.getElementById('ssAdminModal');
+    if(!ov){
+      ov = document.createElement('div');
+      ov.className = 'modal-overlay'; ov.id = 'ssAdminModal';
+      ov.innerHTML = '<div class="modal cb-modal"><div class="modal-title" id="ss-modal-title"></div><div id="ss-modal-body"></div>' +
+        '<div class="form-actions"><button type="button" class="btn-ghost" id="ss-close-btn"></button></div></div>';
+      ov.addEventListener('click', function(e){ if(e.target === ov) ov.classList.remove('open'); });
+      document.body.appendChild(ov);
+      ov.querySelector('#ss-close-btn').addEventListener('click', function(){ ov.classList.remove('open'); });
+      document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && ov.classList.contains('open')) ov.classList.remove('open'); });
+    }
+    ov.querySelector('#ss-modal-title').textContent = lbl('Saisonnalité — administration', 'Seasonality — admin');
+    ov.querySelector('#ss-close-btn').textContent = lbl('Fermer', 'Close');
+    ov.querySelector('#ss-modal-body').innerHTML =
+      '<div class="cb-auto">' +
+        '<div class="cb-form-head"><b>' + lbl('Lecture BCE', 'ECB fetch') + '</b> · ' +
+          lbl('à la demande, gardée en mémoire 6 h (pas de table, pas de cron)', 'on demand, kept in memory for 6 h (no table, no cron)') + '</div>' +
+        '<div class="cb-form-head">' + lbl('Dernière lecture', 'Last fetch') + '</div><div id="ss-log">' + logHtml() + '</div>' +
+        '<div class="cb-form-head">' + lbl('Licence BCE : réutilisation commerciale permise (citer la BCE, signaler la gratuité et les calculs — mention affichée sous la page).',
+          'ECB licence: commercial reuse allowed (cite the ECB, state the data is free and that figures are computed — shown under the page).') + '</div>' +
+        '<label class="cb-check"><input type="checkbox" id="ss-public"' + (isPublic ? ' checked' : '') + '> ' +
+          lbl('Saisonnalité visible par les clients', 'Seasonality visible to customers') +
+          ' <span class="cb-muted">' + lbl('(décoché : page et menu réservés à ton compte)', '(unchecked: page and menu reserved to your account)') + '</span></label>' +
+        '<div class="cb-form-msg" id="ss-public-msg"></div>' +
+      '</div>';
+    ov.querySelector('#ss-public').addEventListener('change', function(e){ setPublic(e.target); });
+    ov.classList.add('open');
+    loadLog();
+  }
+
+  // ── Événements ─────────────────────────────────────────────────────────────
+  function choose(k){ if(data && data.pairs[k]){ pair = k; render(); } }
+  document.addEventListener('click', function(e){
+    var t = e.target; if(!t || !t.closest) return;
+    if(t.id === 'ss-admin-btn'){ openAdmin(); return; }
+    if(!t.closest('#' + PAGE_ID)) return;
+    if(t.id === 'ss-retry'){ load(true); return; }
+    var w = t.closest('[data-ss-win]'); if(w){ win = w.getAttribute('data-ss-win'); render(); return; }
+    var r = t.closest('[data-ss-pair]'); if(r){ choose(r.getAttribute('data-ss-pair')); }
+  });
+  document.addEventListener('change', function(e){ if(e.target && e.target.id === 'ss-pair') choose(e.target.value); });
+  document.addEventListener('keydown', function(e){
+    var el = e.target;
+    if(el && el.matches && el.matches('.ss-hrow') && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); choose(el.getAttribute('data-ss-pair')); }
+  });
+
+  function onShow(){ checkAccess(false); load(!!loadError); }
+
+  try {
+    var client = getSb();
+    if(client) client.auth.onAuthStateChange(function(event){
+      setTimeout(function(){
+        if(event === 'SIGNED_OUT'){ data = null; meta = null; loadError = null; accessFor = null; applyAccess({}); allowed = null; lastLog = null; render(); return; }
+        if(event === 'TOKEN_REFRESHED') return;
+        checkAccess(false);
+        if(onPage()) load(!!loadError);
+      }, 0);
+    });
+  } catch(e){}
+  try { new MutationObserver(function(){ render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); } catch(e){}
+
+  window.ssOnShow = onShow;
+  window.ssRender = render;
+  window.ssCheckAccess = checkAccess;
+  window.ssReload = function(){ loadError = null; load(true); };
 })();

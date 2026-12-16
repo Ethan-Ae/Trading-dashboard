@@ -551,3 +551,41 @@ body:not(.news-allowed) .topbar .nav-pill[data-mk-page="mk-news"] { display: non
   .md-chips { white-space: normal; min-width: 132px; }
   .md-chip { margin-bottom: 3px; }
 }
+
+/* ═══ Saisonnalité (taux BCE) — réservée à l'admin par défaut (app_settings.seasonality_public) ═══ */
+body:not(.ss-allowed) .topbar .nav-pill[data-mk-page="mk-season"] { display: none !important; }
+#page-mk-season .ov-card { margin-bottom: 14px; }
+.ss-ctrl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.ss-select { background: var(--bg2); color: var(--text); border: 1px solid var(--sep); border-radius: 8px; padding: 6px 10px; font: 600 .85rem inherit; }
+.ss-seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--bg2); border: 1px solid var(--sep); border-radius: 9px; }
+.ss-seg button { background: none; border: none; color: var(--text2); font-size: .75rem; font-weight: 600; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+.ss-seg button.active { background: rgba(255,159,10,.14); color: var(--orange); }
+.ss-head .ss-now { font-size: .95rem; color: var(--text); line-height: 1.5; }
+.ss-live { font-size: .85rem; color: var(--text2); margin-top: 6px; }
+.ss-warn { font-size: .72rem; color: var(--text3); margin-top: 8px; font-style: italic; }
+.ss-up { color: var(--green); }
+.ss-down { color: var(--red); }
+.ss-muted { color: var(--text3); font-weight: 400; }
+.ss-scroll { overflow-x: auto; }
+.ss-table, .ss-heat, .ss-dtable { width: 100%; border-collapse: collapse; font-size: .76rem; font-variant-numeric: tabular-nums; }
+.ss-table th, .ss-table td, .ss-heat th, .ss-heat td { text-align: center; padding: 5px 4px; white-space: nowrap; }
+.ss-table thead th, .ss-heat thead th { color: var(--text3); font-weight: 600; }
+.ss-table .ss-rh, .ss-heat tbody th { text-align: left; color: var(--text2); font-weight: 600; padding-right: 10px; }
+.ss-table td small { display: block; color: var(--text3); font-size: .62rem; }
+.ss-table .ss-cur, .ss-heat thead .ss-cur { background: rgba(255,159,10,.08); color: var(--orange); }
+.ss-heat td.ss-cur { outline: 1px solid rgba(255,159,10,.55); outline-offset: -1px; }
+.ss-bar { height: 36px; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 3px; }
+.ss-bar i { display: block; width: 14px; border-radius: 3px 3px 0 0; background: var(--text3); }
+.ss-bar i.up { background: var(--green); }
+.ss-bar i.down { background: var(--red); }
+.ss-yr td { border-top: 1px solid var(--sep); }
+.ss-heat td { color: var(--text); border: 1px solid var(--bg1); }
+.ss-hrow { cursor: pointer; }
+.ss-hrow:hover th, .ss-hrow.sel th { color: var(--orange); }
+.ss-note { font-size: .7rem; color: var(--text3); margin-top: 8px; line-height: 1.45; }
+.ss-details summary { cursor: pointer; font-size: .78rem; font-weight: 700; color: var(--text2); text-transform: uppercase; letter-spacing: .04em; }
+.ss-dtable { margin-top: 10px; }
+.ss-dtable th, .ss-dtable td { padding: 4px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--sep); }
+.ss-dtable thead th { color: var(--text3); font-weight: 600; }
+.ss-dtable tbody th { text-align: left; color: var(--text2); font-weight: 600; }
+#page-mk-season .cb-source a { color: var(--orange); }
