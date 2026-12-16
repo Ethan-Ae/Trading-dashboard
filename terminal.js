@@ -725,7 +725,12 @@
     else parts.push('<span class="cb-ok">✓ BIS</span>');
     if(s.official === 'none') parts.push('<span class="cb-muted">' + lbl('pas de source officielle (BIS uniquement)', 'no official source (BIS only)') + '</span>');
     else if(s.official === 'error') parts.push('<span class="cb-err">✗ ' + lbl('officiel : ', 'official: ') + esc(s.official_error || '') + '</span>');
-    else parts.push('<span class="cb-ok">✓ ' + lbl('officiel', 'official') + (s.official_date ? ' (' + fmtDate(s.official_date) + ' · ' + esc(s.official_rate) + ' %)' : '') + '</span>');
+    else {
+      // Source « confirmation seule » (BoJ) : date + lien, pas de taux lu
+      var hasRate = s.official_rate !== null && s.official_rate !== undefined && s.official_rate !== '';
+      var offTail = hasRate ? esc(s.official_rate) + ' %' : lbl('date et lien seulement', 'date and link only');
+      parts.push('<span class="cb-ok">✓ ' + lbl('officiel', 'official') + (s.official_date ? ' (' + fmtDate(s.official_date) + ' · ' + offTail + ')' : '') + '</span>');
+    }
     if(s.note) parts.push('<span class="cb-warn">⚠ ' + esc(s.note) + '</span>');
     if(s.applied === 'kept') parts.push('<span class="cb-warn">' + lbl('dernière valeur officielle conservée', 'last official value kept') + '</span>');
     parts.push('<span class="cb-muted">' + lbl('affiché : ', 'shown: ') + esc(sourceLabel(s.source)) + (when ? ' · ' + when : '') + '</span>');
