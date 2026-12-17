@@ -194,6 +194,7 @@ U = à faire par vous (tableaux de bord). C = par le code (un lot approuvé à c
 14. **C** Commit de la marque :
     - « OneRtrade » → « Karva » dans les `STRINGS` FR et EN, le `<title>`, les meta, `og:`, le
       JSON-LD, le logo, le pied de page, `package.json` et l'image du logo ;
+    - **favicon Karva** (icône d'onglet, aujourd'hui absente : `/favicon.ico` répond 404) — décision du 17.12.2026 : option B, aucun favicon avant la migration ;
     - balise canonique, `og:url`, JSON-LD, `sitemap.xml` et `robots.txt` → `https://www.karvatrade.com/` ;
     - `<html lang="en">` pour le site public.
 15. **U** Supabase : Site URL → `https://www.karvatrade.com`.
