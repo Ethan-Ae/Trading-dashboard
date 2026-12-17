@@ -14,7 +14,12 @@
 
   function getSb(){ try { return (typeof sb !== 'undefined') ? sb : null; } catch(e){ return null; } }
   function optedOut(){ try { return localStorage.getItem('karva_theme') === 'off'; } catch(e){ return false; } }
-  function set(on){ document.documentElement.classList.toggle(CLS, !!on); }
+  function set(on){
+    var root = document.documentElement, was = root.classList.contains(CLS);
+    root.classList.toggle(CLS, !!on);
+    // Prévient la page (graphiques à redessiner) seulement si le thème a vraiment changé
+    if(was !== !!on){ try { document.dispatchEvent(new CustomEvent('karva:theme', { detail: { on: !!on } })); } catch(e){} }
+  }
 
   async function check(){
     var client = getSb();

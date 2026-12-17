@@ -1380,8 +1380,8 @@ body.no-scroll { overflow: hidden; }
 <nav class="topbar">
   <a class="topbar-logo" href="#">
     <svg viewBox="0 0 28 28" fill="none">
-      <rect width="28" height="28" rx="8" fill="#ff9f0a"/>
-      <path d="M5 20 L10 13 L15 17 L21 8 L25 11" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <rect width="28" height="28" rx="8" style="fill:var(--orange)"/>
+      <path d="M5 20 L10 13 L15 17 L21 8 L25 11" style="stroke:var(--on-orange)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
     </svg>
     Journal
   </a>
@@ -1447,7 +1447,7 @@ body.no-scroll { overflow: hidden; }
       </button>
     </div>
     <button class="btn-add" onclick="openAddModal()">
-      <svg width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M7 1v12M1 7h12" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg>
+      <svg width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M7 1v12M1 7h12" style="stroke:var(--on-orange)" stroke-width="2" stroke-linecap="round"/></svg>
       <span data-i18n="btn_new_trade">Nouveau Trade</span>
     </button>
   </div>
@@ -2223,7 +2223,7 @@ body.no-scroll { overflow: hidden; }
     <div class="settings-card danger-zone" style="grid-column:span 2">
       <div class="settings-card-head">
         <div>
-          <div class="settings-card-title" style="color:#ff453a" data-i18n="set_danger_title">⚠️ Zone dangereuse</div>
+          <div class="settings-card-title" style="color:var(--red)" data-i18n="set_danger_title">⚠️ Zone dangereuse</div>
           <div class="settings-card-sub" data-i18n="set_danger_sub">Actions irréversibles — réfléchis bien avant de cliquer.</div>
         </div>
       </div>
@@ -4398,14 +4398,22 @@ function tradesPris(){ return tradesOfYear().filter(isTradePris); }
 // ───────────────────────────────────────────
 //  HELPERS
 // ───────────────────────────────────────────
+// Karva L2b : couleurs des graphiques lues dans les variables CSS au moment du dessin
+// (un canvas ne comprend pas var(--x)). Valeurs de secours = couleurs actuelles.
+const KC_FALLBACK = { orange:'#ff9f0a', warn:'#ff9f0a', green:'#30d158', red:'#ff453a', text2:'#aeaeb2', text3:'#636366',
+  bg:'#000000', bg2:'#1c1c1e', bg3:'#2c2c2e', bg4:'#3a3a3c', 'orange-rgb':'255,159,10', 'green-rgb':'48,209,88', 'red-rgb':'255,69,58' };
+function kc(name){ try { return getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim() || KC_FALLBACK[name]; } catch(e){ return KC_FALLBACK[name]; } }
+function kca(name, a){ return 'rgba(' + kc(name+'-rgb') + ',' + a + ')'; }
+// Thème changé (karva.js) : on redessine la page affichée pour que les graphiques suivent
+document.addEventListener('karva:theme', ()=>{ try { if(typeof refreshCurrentPage==='function') refreshCurrentPage(); } catch(e){} });
 const ch = {}; // chart registry
 function dc(id){ if(ch[id]){ ch[id].destroy(); delete ch[id]; } }
 const chartDefaults = (extra={}) => ({
   responsive:true,
-  plugins:{ legend:{display:false}, tooltip:{backgroundColor:'#1c1c1e',titleColor:'#fff',bodyColor:'#aeaeb2',borderColor:'#2c2c2e',borderWidth:1} },
+  plugins:{ legend:{display:false}, tooltip:{backgroundColor:kc('bg2'),titleColor:'#fff',bodyColor:kc('text2'),borderColor:kc('bg3'),borderWidth:1} },
   scales:{
-    x:{ grid:{color:'rgba(255,255,255,.05)'}, ticks:{color:'#636366',font:{size:10}} },
-    y:{ grid:{color:'rgba(255,255,255,.05)'}, ticks:{color:'#636366',font:{size:10}} }
+    x:{ grid:{color:'rgba(255,255,255,.05)'}, ticks:{color:kc('text3'),font:{size:10}} },
+    y:{ grid:{color:'rgba(255,255,255,.05)'}, ticks:{color:kc('text3'),font:{size:10}} }
   },
   ...extra
 });
@@ -4678,9 +4686,9 @@ function renderDashBlock(ts, P, opts={}){
       </div>
     </div>
   `;
-  dc(P+'gWR'); ch[P+'gWR'] = new Chart($el('gWR'),{ type:'doughnut', data:{datasets:[{data:[s.winRate,100-s.winRate],backgroundColor:['#ff9f0a','#2c2c2e'],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
-  dc(P+'gTP'); ch[P+'gTP'] = new Chart($el('gTP'),{ type:'doughnut', data:{datasets:[{data:[s.wins,s.losses,s.total-s.wins-s.losses],backgroundColor:['#30d158','#ff453a','#2c2c2e'],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
-  dc(P+'gBT'); ch[P+'gBT'] = new Chart($el('gBT'),{ type:'doughnut', data:{datasets:[{data:[evitCount,Math.max(0,lossesArr.length-evitCount)],backgroundColor:['#ff453a','#2c2c2e'],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
+  dc(P+'gWR'); ch[P+'gWR'] = new Chart($el('gWR'),{ type:'doughnut', data:{datasets:[{data:[s.winRate,100-s.winRate],backgroundColor:[kc('orange'),kc('bg3')],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
+  dc(P+'gTP'); ch[P+'gTP'] = new Chart($el('gTP'),{ type:'doughnut', data:{datasets:[{data:[s.wins,s.losses,s.total-s.wins-s.losses],backgroundColor:[kc('green'),kc('red'),kc('bg3')],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
+  dc(P+'gBT'); ch[P+'gBT'] = new Chart($el('gBT'),{ type:'doughnut', data:{datasets:[{data:[evitCount,Math.max(0,lossesArr.length-evitCount)],backgroundColor:[kc('red'),kc('bg3')],borderWidth:0,cutout:'76%'}]}, options:{responsive:false,plugins:{legend:{display:false}},animation:{duration:500}} });
 
   // Ordre chronologique basé sur la date EFFECTIVE (prise de position, repli sur création)
   const tsChrono = ts.slice().sort((a,b)=> (getTradeDate(a)||'').localeCompare(getTradeDate(b)||''));
@@ -4701,14 +4709,14 @@ function renderDashBlock(ts, P, opts={}){
   dc(P+'eqChart');
   ch[P+'eqChart'] = new Chart($el('eqChart'),{
     type:'line',
-    data:{ labels:eqTs.map((_,i)=>i+1), datasets:[{ data:eqData, borderColor:'#ff9f0a', backgroundColor:'rgba(255,159,10,.1)', fill:true, tension:.4, pointRadius:0, borderWidth:2 }] },
+    data:{ labels:eqTs.map((_,i)=>i+1), datasets:[{ data:eqData, borderColor:kc('orange'), backgroundColor:kca('orange',.1), fill:true, tension:.4, pointRadius:0, borderWidth:2 }] },
     options: chartDefaults({
       responsive:true,
       animation:{duration:400},
       plugins:{
         legend:{display:false},
         tooltip:{
-          backgroundColor:'#1c1c1e', titleColor:'#fff', bodyColor:'#aeaeb2', borderColor:'#2c2c2e', borderWidth:1,
+          backgroundColor:kc('bg2'), titleColor:'#fff', bodyColor:kc('text2'), borderColor:kc('bg3'), borderWidth:1,
           callbacks:{
             title:(items)=>`${L('Trade n°','Trade #')}${items[0].label}`,
             label:(c)=>eqPct ? ` ${c.parsed.y>=0?'+':''}${c.parsed.y}% ${L('du capital','of capital')}` : ` ${c.parsed.y>=0?'+':''}${c.parsed.y}R ${L('cumulés','cumulative')}`
@@ -4716,8 +4724,8 @@ function renderDashBlock(ts, P, opts={}){
         }
       },
       scales:{
-        x:{ grid:{color:'rgba(255,255,255,.05)'}, ticks:{color:'#636366',font:{size:10}}, title:{display:true,text:L('N° de trade','Trade #'),color:'#636366',font:{size:10}} },
-        y:{ grid:{color:'rgba(255,255,255,.05)'}, ticks:{color:'#636366',font:{size:10}, callback:v=>(v>0?'+':'')+v+eqU}, title:{display:true,text:eqPct?L('Perf % du capital','Capital perf %'):L('R cumulés','Cumulative R'),color:'#636366',font:{size:10}} }
+        x:{ grid:{color:'rgba(255,255,255,.05)'}, ticks:{color:kc('text3'),font:{size:10}}, title:{display:true,text:L('N° de trade','Trade #'),color:kc('text3'),font:{size:10}} },
+        y:{ grid:{color:'rgba(255,255,255,.05)'}, ticks:{color:kc('text3'),font:{size:10}, callback:v=>(v>0?'+':'')+v+eqU}, title:{display:true,text:eqPct?L('Perf % du capital','Capital perf %'):L('R cumulés','Cumulative R'),color:kc('text3'),font:{size:10}} }
       }
     })
   });
@@ -4727,7 +4735,7 @@ function renderDashBlock(ts, P, opts={}){
   dc(P+'pnlBars');
   ch[P+'pnlBars'] = new Chart($el('pnlBars'),{
     type:'bar',
-    data:{ labels:l30.map(t=>t.pair), datasets:[{ data:l30.map(t=>rrfNum(t)), backgroundColor:l30.map(t=>rrfNum(t)>=0?'rgba(48,209,88,.8)':'rgba(255,69,58,.8)'), borderRadius:4 }] },
+    data:{ labels:l30.map(t=>t.pair), datasets:[{ data:l30.map(t=>rrfNum(t)), backgroundColor:l30.map(t=>rrfNum(t)>=0?kca('green',.8):kca('red',.8)), borderRadius:4 }] },
     options: chartDefaults({responsive:true,animation:{duration:400}})
   });
 
@@ -4738,7 +4746,7 @@ function renderDashBlock(ts, P, opts={}){
   dc(P+'pairChart');
   ch[P+'pairChart'] = new Chart($el('pairChart'),{
     type:'bar',
-    data:{ labels:pKeys, datasets:[{ data:pKeys.map(k=>+pairMap[k].toFixed(2)), backgroundColor:pKeys.map(k=>pairMap[k]>=0?'rgba(48,209,88,.7)':'rgba(255,69,58,.7)'), borderRadius:4 }] },
+    data:{ labels:pKeys, datasets:[{ data:pKeys.map(k=>+pairMap[k].toFixed(2)), backgroundColor:pKeys.map(k=>pairMap[k]>=0?kca('green',.7):kca('red',.7)), borderRadius:4 }] },
     options: chartDefaults({responsive:true,animation:{duration:400}})
   });
 
@@ -4750,10 +4758,10 @@ function renderDashBlock(ts, P, opts={}){
   ch[P+'weekChart'] = new Chart($el('weekChart'),{
     type:'bar',
     data:{ labels:wdNames, datasets:[
-      {label:'Wins',data:wdWins,backgroundColor:'rgba(48,209,88,.7)',borderRadius:4},
-      {label:'Total',data:wdTotal,backgroundColor:'rgba(255,159,10,.3)',borderRadius:4}
+      {label:'Wins',data:wdWins,backgroundColor:kca('green',.7),borderRadius:4},
+      {label:'Total',data:wdTotal,backgroundColor:kca('orange',.3),borderRadius:4}
     ]},
-    options:{ ...chartDefaults({responsive:true,animation:{duration:400}}), plugins:{...chartDefaults().plugins, legend:{display:true,labels:{color:'#636366',font:{size:10}}}} }
+    options:{ ...chartDefaults({responsive:true,animation:{duration:400}}), plugins:{...chartDefaults().plugins, legend:{display:true,labels:{color:kc('text3'),font:{size:10}}}} }
   });
 
   // R distribution
@@ -4762,7 +4770,7 @@ function renderDashBlock(ts, P, opts={}){
   dc(P+'rDistChart');
   ch[P+'rDistChart'] = new Chart($el('rDistChart'),{
     type:'bar',
-    data:{ labels:buckets.map((b,i)=>i<buckets.length-1?`${b}~${buckets[i+1]}`:`${b}+`), datasets:[{ data:counts, backgroundColor:buckets.map(b=>b<0?'rgba(255,69,58,.7)':'rgba(48,209,88,.7)'), borderRadius:4 }] },
+    data:{ labels:buckets.map((b,i)=>i<buckets.length-1?`${b}~${buckets[i+1]}`:`${b}+`), datasets:[{ data:counts, backgroundColor:buckets.map(b=>b<0?kca('red',.7):kca('green',.7)), borderRadius:4 }] },
     options: chartDefaults({responsive:true,animation:{duration:400}})
   });
 
@@ -4773,7 +4781,7 @@ function renderDashBlock(ts, P, opts={}){
   dc(P+'typeChart');
   ch[P+'typeChart'] = new Chart($el('typeChart'),{
     type:'bar',
-    data:{ labels:typeKeys.map(k=>k.length>12?k.slice(0,12)+'…':k), datasets:[{ data:typeKeys.map(k=>{const arr=typeR[k];return+(arr.reduce((s,v)=>s+v,0)/arr.length).toFixed(2);}), backgroundColor:'rgba(255,159,10,.75)', borderRadius:4 }] },
+    data:{ labels:typeKeys.map(k=>k.length>12?k.slice(0,12)+'…':k), datasets:[{ data:typeKeys.map(k=>{const arr=typeR[k];return+(arr.reduce((s,v)=>s+v,0)/arr.length).toFixed(2);}), backgroundColor:kca('orange',.75), borderRadius:4 }] },
     options: chartDefaults({responsive:true,animation:{duration:400}})
   });
 
@@ -4924,7 +4932,7 @@ function renderMonthlyHeatmap(ts, P=''){
     if(v === 0) return 'rgba(142,142,147,.22)';
     const ratio = Math.min(1, Math.abs(v)/maxAbs);
     const alpha = (.14 + ratio*.66).toFixed(2);
-    return v>0 ? `rgba(48,209,88,${alpha})` : `rgba(255,69,58,${alpha})`;
+    return v>0 ? `rgba(var(--green-rgb),${alpha})` : `rgba(var(--red-rgb),${alpha})`;
   };
   const fmtR = (v)=> (v>=0?'+':'')+v.toFixed(1)+(EQ_MODE==='pct'?'%':'R');
   const trWord = (n)=> L('trade'+(n>1?'s':''),'trade'+(n>1?'s':''));
@@ -5091,7 +5099,7 @@ function renderTradesTable(){
       <td style="color:var(--text2);font-size:.73rem;max-width:180px;overflow:hidden;text-overflow:ellipsis">${tVal(t.type)||'—'}</td>
       <td style="font-size:1rem;text-align:center">${isLoss(t)?(perteEvitable(t)==='oui'?'⚠️':perteEvitable(t)==='non'?'🛡️':'—'):'—'}</td>
       <td onclick="event.stopPropagation()">
-        <button onclick="deleteTrade(${t.id})" style="background:none;border:none;color:var(--text3);cursor:pointer;padding:4px 8px;border-radius:6px;font-size:.85rem;transition:color .15s,background .15s" onmouseenter="this.style.color='var(--red)';this.style.background='rgba(255,69,58,.1)'" onmouseleave="this.style.color='var(--text3)';this.style.background='none'">✕</button>
+        <button onclick="deleteTrade(${t.id})" style="background:none;border:none;color:var(--text3);cursor:pointer;padding:4px 8px;border-radius:6px;font-size:.85rem;transition:color .15s,background .15s" onmouseenter="this.style.color='var(--red)';this.style.background='rgba(var(--red-rgb),.1)'" onmouseleave="this.style.color='var(--text3)';this.style.background='none'">✕</button>
       </td>
     </tr>
   `).join('');
@@ -5249,7 +5257,7 @@ function renderDimensionAnalysis(){
       labels: rows.map(r => r.value.length>16 ? r.value.slice(0,16)+'…' : r.value),
       datasets:[{
         data: rows.map(r => +r.avgR.toFixed(2)),
-        backgroundColor: rows.map(r => r.avgR>=0 ? 'rgba(48,209,88,.75)' : 'rgba(255,69,58,.75)'),
+        backgroundColor: rows.map(r => r.avgR>=0 ? kca('green',.75) : kca('red',.75)),
         borderRadius: 4
       }]
     },
@@ -5373,32 +5381,32 @@ function renderSetups(){
   document.getElementById('discipline-grid').innerHTML = `
     <div class="disc-card">
       <div class="disc-head"><div class="disc-label">${L('Pertes évitables','Avoidable losses')}</div><div class="disc-val ${bonPct<=30?'pos':bonPct<=50?'ora':'neg'}">${bonTotal?bonPct.toFixed(0)+'%':'—'}</div></div>
-      <div class="disc-bar"><div class="disc-bar-fill" style="width:${bonPct}%;background:${bonPct<=30?'#30d158':bonPct<=50?'#ff9f0a':'#ff453a'}"></div></div>
+      <div class="disc-bar"><div class="disc-bar-fill" style="width:${bonPct}%;background:${bonPct<=30?'var(--green)':bonPct<=50?'var(--warn)':'var(--red)'}"></div></div>
       <div class="disc-hint">${bonTotal?L(`${bonCount}/${bonTotal} pertes notées étaient évitables`,`${bonCount}/${bonTotal} marked losses were avoidable`):L('aucune perte encore notée','no loss marked yet')}</div>
     </div>
     <div class="disc-card">
       <div class="disc-head"><div class="disc-label">${L('Trades sans erreur','Error-free trades')}</div><div class="disc-val ${(100-errPct)>=70?'pos':'ora'}">${(100-errPct).toFixed(0)}%</div></div>
-      <div class="disc-bar"><div class="disc-bar-fill" style="width:${100-errPct}%;background:${(100-errPct)>=70?'#30d158':'#ff9f0a'}"></div></div>
+      <div class="disc-bar"><div class="disc-bar-fill" style="width:${100-errPct}%;background:${(100-errPct)>=70?'var(--green)':'var(--warn)'}"></div></div>
       <div class="disc-hint">${L(`${ts.length-errCount}/${ts.length} trades exécutés proprement`,`${ts.length-errCount}/${ts.length} trades executed cleanly`)}</div>
     </div>
     <div class="disc-card">
       <div class="disc-head"><div class="disc-label">${L('Meilleure série','Best streak')}</div><div class="disc-val pos">+${bestStreak} 🔥</div></div>
-      <div class="disc-bar"><div class="disc-bar-fill" style="width:${Math.min(100,bestStreak*10)}%;background:#30d158"></div></div>
+      <div class="disc-bar"><div class="disc-bar-fill" style="width:${Math.min(100,bestStreak*10)}%;background:var(--green)"></div></div>
       <div class="disc-hint">${L('Wins consécutifs (TP Total)','Consecutive wins (Full TP)')}</div>
     </div>
     <div class="disc-card">
       <div class="disc-head"><div class="disc-label">${L('Pire série','Worst streak')}</div><div class="disc-val neg">-${worstStreak}</div></div>
-      <div class="disc-bar"><div class="disc-bar-fill" style="width:${Math.min(100,worstStreak*10)}%;background:#ff453a"></div></div>
+      <div class="disc-bar"><div class="disc-bar-fill" style="width:${Math.min(100,worstStreak*10)}%;background:var(--red)"></div></div>
       <div class="disc-hint">${L('SL consécutifs — attention au tilt','Consecutive SL — watch out for tilt')}</div>
     </div>
     <div class="disc-card">
       <div class="disc-head"><div class="disc-label">Profit Factor</div><div class="disc-val ${sGlobal.pf>=1.5?'pos':sGlobal.pf>=1?'ora':'neg'}">${isFinite(sGlobal.pf)?sGlobal.pf.toFixed(2):'∞'}</div></div>
-      <div class="disc-bar"><div class="disc-bar-fill" style="width:${Math.min(100,sGlobal.pf*40)}%;background:${sGlobal.pf>=1.5?'#30d158':sGlobal.pf>=1?'#ff9f0a':'#ff453a'}"></div></div>
+      <div class="disc-bar"><div class="disc-bar-fill" style="width:${Math.min(100,sGlobal.pf*40)}%;background:${sGlobal.pf>=1.5?'var(--green)':sGlobal.pf>=1?'var(--warn)':'var(--red)'}"></div></div>
       <div class="disc-hint">${L('> 1.5 = très bon · > 1 = profitable','> 1.5 = very good · > 1 = profitable')}</div>
     </div>
     <div class="disc-card">
       <div class="disc-head"><div class="disc-label">Expectancy</div><div class="disc-val ${sGlobal.exp>=0.3?'pos':sGlobal.exp>=0?'ora':'neg'}">${sGlobal.exp>0?'+':''}${sGlobal.exp.toFixed(2)}R</div></div>
-      <div class="disc-bar"><div class="disc-bar-fill" style="width:${Math.min(100,Math.max(0,sGlobal.exp*80))}%;background:${sGlobal.exp>=0.3?'#30d158':sGlobal.exp>=0?'#ff9f0a':'#ff453a'}"></div></div>
+      <div class="disc-bar"><div class="disc-bar-fill" style="width:${Math.min(100,Math.max(0,sGlobal.exp*80))}%;background:${sGlobal.exp>=0.3?'var(--green)':sGlobal.exp>=0?'var(--warn)':'var(--red)'}"></div></div>
       <div class="disc-hint">${L('R moyen attendu par trade','Expected average R per trade')}</div>
     </div>`;
 
@@ -5411,7 +5419,7 @@ function renderSetups(){
   });
   dc('tendChart');
   ch['tendChart']=new Chart(document.getElementById('tendChart'),{
-    type:'bar',data:{labels:Object.keys(tMap),datasets:[{data:Object.values(tMap),backgroundColor:'rgba(255,159,10,.8)',borderRadius:6}]},
+    type:'bar',data:{labels:Object.keys(tMap),datasets:[{data:Object.values(tMap),backgroundColor:kca('orange',.8),borderRadius:6}]},
     options:{...chartDefaults(),responsive:true,animation:{duration:400},scales:{...chartDefaults().scales,y:{...chartDefaults().scales.y,max:100}}}
   });
 
@@ -5420,7 +5428,7 @@ function renderSetups(){
   ORDRE_OPTIONS.forEach(o=>{ const ot=ts.filter(x=>x.ordre===o); oMap[o]=ot.filter(t=>t.rrf!==null).reduce((s,t)=>s+(t.rrf||0),0).toFixed(2); });
   dc('ordreChart');
   ch['ordreChart']=new Chart(document.getElementById('ordreChart'),{
-    type:'bar',data:{labels:Object.keys(oMap),datasets:[{data:Object.values(oMap).map(Number),backgroundColor:Object.values(oMap).map(v=>v>=0?'rgba(48,209,88,.7)':'rgba(255,69,58,.7)'),borderRadius:4}]},
+    type:'bar',data:{labels:Object.keys(oMap),datasets:[{data:Object.values(oMap).map(Number),backgroundColor:Object.values(oMap).map(v=>v>=0?kca('green',.7):kca('red',.7)),borderRadius:4}]},
     options:chartDefaults({responsive:true,animation:{duration:400}})
   });
 
@@ -5431,7 +5439,7 @@ function renderSetups(){
   const ddData=tsChrono.map(t=>{ eq+=(t.rrf||0); if(eq>peak)peak=eq; return +(-(peak-eq)).toFixed(2); });
   dc('ddChart');
   ch['ddChart']=new Chart(document.getElementById('ddChart'),{
-    type:'line',data:{labels:tsChrono.map((_,i)=>i+1),datasets:[{data:ddData,borderColor:'#ff453a',backgroundColor:'rgba(255,69,58,.1)',fill:true,tension:.4,pointRadius:0,borderWidth:1.5}]},
+    type:'line',data:{labels:tsChrono.map((_,i)=>i+1),datasets:[{data:ddData,borderColor:kc('red'),backgroundColor:kca('red',.1),fill:true,tension:.4,pointRadius:0,borderWidth:1.5}]},
     options:chartDefaults({responsive:true,animation:{duration:400}})
   });
 
@@ -5603,7 +5611,7 @@ function buildPanelHTML(t){
     : CHECKLIST.map((c,i)=>`
       <div class="check-item">
         <div class="check-box ${(t.checklist||[])[i]?'checked':''}" onclick="toggleCheck(${t.id},${i})">
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2.5 2.5L8 3" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2.5 2.5L8 3" style="stroke:var(--on-orange)" stroke-width="1.5" stroke-linecap="round"/></svg>
         </div>
         <div class="check-label" style="flex:1;cursor:pointer" onclick="toggleCheck(${t.id},${i})">${c}</div>
       </div>`).join('');
@@ -6314,7 +6322,7 @@ async function openPretradeModal(){
       listEl.innerHTML = PRESESSION_ITEMS.map((item,i)=>`
         <div class="check-item" onclick="togglePretradeCheck(${i})" style="cursor:pointer">
           <div class="check-box" id="pt-check-${i}">
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2.5 2.5L8 3" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2.5 2.5L8 3" style="stroke:var(--on-orange)" stroke-width="1.5" stroke-linecap="round"/></svg>
           </div>
           <div class="check-label" style="flex:1">${escapeHtml(item)}</div>
         </div>`).join('');
@@ -6496,8 +6504,8 @@ function bdRow(dim, ts, val){
   const bestR=withR.length?+(Math.max(...withR.map(t=>rrfNum(t)))).toFixed(2):0;
   const worstR=withR.length?+(Math.min(...withR.map(t=>rrfNum(t)))).toFixed(2):0;
   const pf=()=>{ const lR=sub.filter(isLoss).reduce((s,t)=>s+Math.abs(rrfNum(t)),0); const wR=sub.filter(isWin).reduce((s,t)=>s+rrfNum(t),0); return lR>0?+(wR/lR).toFixed(2):'—'; };
-  const wrColor=wr>=60?'var(--green)':wr>=45?'var(--orange)':'var(--red)';
-  const fillColor=wr>=60?'#30d158':wr>=45?'#ff9f0a':'#ff453a';
+  const wrColor=wr>=60?'var(--green)':wr>=45?'var(--warn)':'var(--red)';
+  const fillColor=wr>=60?'var(--green)':wr>=45?'var(--warn)':'var(--red)';
   return `<tr>
     <td style="font-weight:600">${tVal(val)}</td>
     <td>${sub.length}</td>
@@ -6679,21 +6687,21 @@ function renderPeriodBody(ts, P, C, emptyId){
   const ctxEq = $(C+'eq-chart').getContext('2d');
   const grad = ctxEq.createLinearGradient(0,0,0,200);
   const isPos = eqData.length ? eqData[eqData.length-1] >= 0 : true;
-  grad.addColorStop(0, isPos?'rgba(48,209,88,.45)':'rgba(255,69,58,.45)');
-  grad.addColorStop(1, isPos?'rgba(48,209,88,0)':'rgba(255,69,58,0)');
+  grad.addColorStop(0, isPos?kca('green',.45):kca('red',.45));
+  grad.addColorStop(1, isPos?kca('green',0):kca('red',0));
   ch[C+'eq-chart'] = new Chart(ctxEq, {
     type:'line',
     data:{ labels, datasets:[{
       data: eqData,
-      borderColor: isPos?'#30d158':'#ff453a',
+      borderColor: isPos?kc('green'):kc('red'),
       backgroundColor: grad,
       borderWidth: 2.5, tension: .35, fill:true,
-      pointBackgroundColor: isPos?'#30d158':'#ff453a',
-      pointBorderColor: '#000', pointBorderWidth: 1.5, pointRadius: 3.5, pointHoverRadius: 5.5,
+      pointBackgroundColor: isPos?kc('green'):kc('red'),
+      pointBorderColor: kc('bg'), pointBorderWidth: 1.5, pointRadius: 3.5, pointHoverRadius: 5.5,
     }]},
     options:{ responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{display:false}, tooltip:{ backgroundColor:'#1c1c1e', padding:10, titleColor:'#fff', bodyColor:'#fff', borderColor:'#3a3a3c', borderWidth:1, callbacks:{ label:(c)=>eqPct ? ` ${c.parsed.y>=0?'+':''}${c.parsed.y}% ${L('du capital','of capital')}` : ` ${c.parsed.y>=0?'+':''}${c.parsed.y}R ${L('cumulés','cumulative')}` } } },
-      scales:{ x:{grid:{color:'rgba(255,255,255,.04)'},ticks:{color:'#636366',font:{size:10}}}, y:{grid:{color:'rgba(255,255,255,.04)'},ticks:{color:'#636366',font:{size:10}, callback:eqPct?(v=>(Math.round(v*100)/100)+'%'):fmtRTick}} },
+      plugins:{ legend:{display:false}, tooltip:{ backgroundColor:kc('bg2'), padding:10, titleColor:'#fff', bodyColor:'#fff', borderColor:kc('bg4'), borderWidth:1, callbacks:{ label:(c)=>eqPct ? ` ${c.parsed.y>=0?'+':''}${c.parsed.y}% ${L('du capital','of capital')}` : ` ${c.parsed.y>=0?'+':''}${c.parsed.y}R ${L('cumulés','cumulative')}` } } },
+      scales:{ x:{grid:{color:'rgba(255,255,255,.04)'},ticks:{color:kc('text3'),font:{size:10}}}, y:{grid:{color:'rgba(255,255,255,.04)'},ticks:{color:kc('text3'),font:{size:10}, callback:eqPct?(v=>(Math.round(v*100)/100)+'%'):fmtRTick}} },
       animation:{duration:600,easing:'easeOutCubic'}
     }
   });
@@ -6705,12 +6713,12 @@ function renderPeriodBody(ts, P, C, emptyId){
     type:'bar',
     data:{ labels, datasets:[{
       data: numClosed.map(t=>+rrfNum(t).toFixed(2)),
-      backgroundColor: numClosed.map(t=>rrfNum(t)>=0?'rgba(48,209,88,.85)':'rgba(255,69,58,.85)'),
+      backgroundColor: numClosed.map(t=>rrfNum(t)>=0?kca('green',.85):kca('red',.85)),
       borderRadius: 6, borderSkipped: false,
     }]},
     options:{ responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{display:false}, tooltip:{ backgroundColor:'#1c1c1e', padding:10, titleColor:'#fff', bodyColor:'#fff', borderColor:'#3a3a3c', borderWidth:1, callbacks:{ label:(c)=>` ${c.parsed.y>=0?'+':''}${c.parsed.y}R` } } },
-      scales:{ x:{grid:{display:false},ticks:{color:'#636366',font:{size:10}}}, y:{grid:{color:'rgba(255,255,255,.04)'},ticks:{color:'#636366',font:{size:10}, callback:fmtRTick}} },
+      plugins:{ legend:{display:false}, tooltip:{ backgroundColor:kc('bg2'), padding:10, titleColor:'#fff', bodyColor:'#fff', borderColor:kc('bg4'), borderWidth:1, callbacks:{ label:(c)=>` ${c.parsed.y>=0?'+':''}${c.parsed.y}R` } } },
+      scales:{ x:{grid:{display:false},ticks:{color:kc('text3'),font:{size:10}}}, y:{grid:{color:'rgba(255,255,255,.04)'},ticks:{color:kc('text3'),font:{size:10}, callback:fmtRTick}} },
       animation:{duration:600,easing:'easeOutCubic'}
     }
   });
@@ -6719,14 +6727,14 @@ function renderPeriodBody(ts, P, C, emptyId){
   dc(C+'hr-chart');
   ch[C+'hr-chart'] = new Chart($(C+'hr-chart'), {
     type:'doughnut',
-    data:{ datasets:[{ data:[wins.length, losses.length, Math.max(closed.length-wins.length-losses.length,0)], backgroundColor:['#30d158','#ff453a','#2c2c2e'], borderWidth:0 }] },
+    data:{ datasets:[{ data:[wins.length, losses.length, Math.max(closed.length-wins.length-losses.length,0)], backgroundColor:[kc('green'),kc('red'),kc('bg3')], borderWidth:0 }] },
     options:{ responsive:true, maintainAspectRatio:false, cutout:'72%', plugins:{legend:{display:false},tooltip:{enabled:false}}, animation:{duration:600} }
   });
   // Profit/Loss donut
   dc(C+'pl-pie');
   ch[C+'pl-pie'] = new Chart($(C+'pl-pie'), {
     type:'doughnut',
-    data:{ datasets:[{ data:[profitsW, Math.abs(lossW)], backgroundColor:['#30d158','#ff453a'], borderWidth:0 }] },
+    data:{ datasets:[{ data:[profitsW, Math.abs(lossW)], backgroundColor:[kc('green'),kc('red')], borderWidth:0 }] },
     options:{ responsive:true, maintainAspectRatio:false, cutout:'72%', plugins:{legend:{display:false},tooltip:{enabled:false}}, animation:{duration:600} }
   });
 }
@@ -6806,7 +6814,7 @@ function renderPerf(){
       .map(([name,v])=>{
         const lossRate=v.total?+(v.losses/v.total*100).toFixed(0):0;
         const avgR=v.total?+(v.r/v.total).toFixed(2):0;
-        const lrColor=lossRate>=60?'var(--red)':lossRate>=30?'var(--orange)':'var(--green)';
+        const lrColor=lossRate>=60?'var(--red)':lossRate>=30?'var(--warn)':'var(--green)';
         return `<tr>
           <td style="font-weight:600">${tVal(name)}</td>
           <td>${v.total}</td>
@@ -6927,7 +6935,7 @@ function renderPerf(){
     dc('gEvitLoss');
     ch['gEvitLoss']=new Chart(document.getElementById('gEvitLoss'),{
       type:'doughnut',
-      data:{ datasets:[{ data:[_evitAvoid, Math.max(0,_evitLosses.length-_evitAvoid)], backgroundColor:['#ff453a','#2c2c2e'], borderWidth:0, cutout:'76%' }] },
+      data:{ datasets:[{ data:[_evitAvoid, Math.max(0,_evitLosses.length-_evitAvoid)], backgroundColor:[kc('red'),kc('bg3')], borderWidth:0, cutout:'76%' }] },
       options:{ responsive:false, plugins:{legend:{display:false},tooltip:{enabled:false}}, animation:{duration:500} }
     });
   }
@@ -6943,12 +6951,12 @@ function renderInsights(){
   const disc = calcDiscipline(ts);
   const scoreEl = document.getElementById('discipline-score');
   if(scoreEl) scoreEl.textContent = disc.score===null ? '—' : disc.score+'%';
-  const scoreColor = disc.score===null ? '#636366' : disc.score>=70 ? '#30d158' : disc.score>=45 ? '#ff9f0a' : '#ff453a';
+  const scoreColor = disc.score===null ? kc('text3') : disc.score>=70 ? kc('green') : disc.score>=45 ? kc('warn') : kc('red');
   dc('discipline-gauge');
   const dval = disc.score===null ? 0 : disc.score;
   ch['discipline-gauge'] = new Chart(document.getElementById('discipline-gauge'),{
     type:'doughnut',
-    data:{ datasets:[{ data:[dval,100-dval], backgroundColor:[scoreColor,'#2c2c2e'], borderWidth:0, cutout:'78%' }] },
+    data:{ datasets:[{ data:[dval,100-dval], backgroundColor:[scoreColor,kc('bg3')], borderWidth:0, cutout:'78%' }] },
     options:{ responsive:false, plugins:{legend:{display:false},tooltip:{enabled:false}}, animation:{duration:500} }
   });
   const barsEl = document.getElementById('discipline-bars');
@@ -6960,7 +6968,7 @@ function renderInsights(){
     ];
     barsEl.innerHTML = comp.map(c=>{
       const v = c.val;
-      const col = v===null ? '#636366' : v>=70?'#30d158':v>=45?'#ff9f0a':'#ff453a';
+      const col = v===null ? 'var(--text3)' : v>=70?'var(--green)':v>=45?'var(--warn)':'var(--red)';
       const txt = v===null ? 'n/a' : v+'%';
       const w = v===null ? 0 : v;
       return `<div class="disc-bar-row">
@@ -6989,7 +6997,7 @@ function renderInsights(){
     const avgs = holdOrder.map(h=>+(holdMap[h].r/holdMap[h].n).toFixed(2));
     ch['hold-chart'] = new Chart(document.getElementById('hold-chart'),{
       type:'bar',
-      data:{ labels:holdOrder, datasets:[{ data:avgs, backgroundColor:avgs.map(v=>v>=0?'rgba(48,209,88,.8)':'rgba(255,69,58,.8)'), borderRadius:4 }] },
+      data:{ labels:holdOrder, datasets:[{ data:avgs, backgroundColor:avgs.map(v=>v>=0?kca('green',.8):kca('red',.8)), borderRadius:4 }] },
       options: chartDefaults({ responsive:true, animation:{duration:400}, plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>` ${c.parsed.y>=0?'+':''}${c.parsed.y}R ${L('moyen','avg')}`}}} })
     });
   }
@@ -7100,7 +7108,7 @@ function renderLeaks(){
       const maxN = top[0].n;
       topEl.innerHTML = top.map((f,i)=>{
         const rate = f.nAll ? Math.round(f.n/f.nAll*100) : 0;
-        const col = f.n>=3 ? 'var(--red)' : f.n>=2 ? 'var(--orange)' : 'var(--text3)';
+        const col = f.n>=3 ? 'var(--red)' : f.n>=2 ? 'var(--warn)' : 'var(--text3)';
         return `<div class="leak-row">
           <div class="leak-row-head">
             <span class="leak-rank">${i+1}</span>
@@ -7136,7 +7144,7 @@ function renderLeaks(){
             <tbody>${rows.map(f=>{
               const share = Math.round(f.n/evit.length*100);
               const rate = f.nAll ? Math.round(f.n/f.nAll*100) : 0;
-              const rc = rate>=50?'var(--red)':rate>=25?'var(--orange)':'var(--text2)';
+              const rc = rate>=50?'var(--red)':rate>=25?'var(--warn)':'var(--text2)';
               return `<tr>
                 <td style="font-weight:600">${escapeHtml(tVal(f.val))}</td>
                 <td>${f.n}</td>
