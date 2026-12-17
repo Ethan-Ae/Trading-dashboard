@@ -51,6 +51,9 @@ html.karva {
   --green-rgb:  76,195,138;
   --blue-rgb:   110,168,254;
   --purple-rgb: 183,156,242;
+  /* Lot L2d : catégories de la Dynamique macro (distinctes de l'accent glacier) */
+  --cat-inflation: #F49384;
+  --cat-emploi:    #E8B04B;
   /* Nouvelles variables Karva */
   --accent:  #5CC8E6;
   --up:      #4CC38A;

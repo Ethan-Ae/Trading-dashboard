@@ -277,7 +277,11 @@
     { cur: 'NZD', bank: 'RBNZ', flag: '🇳🇿' }
   ];
   var META = {}; BANKS.forEach(function(b){ META[b.cur] = b; });
-  var C_CUT = '#ff453a', C_HOLD = '#8e8e93', C_HIKE = '#30d158';
+  var C_HOLD = '#8e8e93';
+  function cCut(){ return kcol('red', '#ff453a'); }
+  function cHike(){ return kcol('green', '#30d158'); }
+  // Karva L2d : couleur lue dans les variables CSS au moment de l'affichage (valeur de secours = couleur actuelle)
+  function kcol(n, fb){ try { return getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim() || fb; } catch(e){ return fb; } }
 
   var rows = null, meetings = [], loadError = null, loading = false;
   var probsAllowed = false, isPublic = false, probs = {};    // probs['USD|2027-01-27']
@@ -513,7 +517,7 @@
     var g = groups(p);
     var low = Number(p.liquidity) < LOW_LIQ;
     return '<div class="cb-prob">' +
-      '<div class="cb-prob-bar"><span style="width:' + (g.cut * 100) + '%;background:' + C_CUT + '"></span><span style="width:' + (g.hold * 100) + '%;background:' + C_HOLD + '"></span><span style="width:' + (g.hike * 100) + '%;background:' + C_HIKE + '"></span></div>' +
+      '<div class="cb-prob-bar"><span style="width:' + (g.cut * 100) + '%;background:' + cCut() + '"></span><span style="width:' + (g.hold * 100) + '%;background:' + C_HOLD + '"></span><span style="width:' + (g.hike * 100) + '%;background:' + cHike() + '"></span></div>' +
       '<div class="cb-prob-txt mono"><span class="down">' + fmtPct(g.cut) + '</span> · <span>' + fmtPct(g.hold) + '</span> · <span class="up">' + fmtPct(g.hike) + '</span>' +
       (low ? ' <span class="cb-lowliq" title="' + esc(lbl('Liquidité faible : ', 'Low liquidity: ') + fmtUsd(p.liquidity)) + '">' + lbl('liq. faible', 'low liq.') + '</span>' : '') + '</div></div>';
   }
@@ -571,7 +575,7 @@
   }
 
   function chartOk(){ return typeof Chart !== 'undefined'; }
-  function chartDefaults(){ return { color: '#aeaeb2', grid: 'rgba(255,255,255,.06)', font: { family: "'JetBrains Mono','SF Mono',Menlo,monospace", size: 11 } }; }
+  function chartDefaults(){ return { color: kcol('text2', '#aeaeb2'), grid: 'rgba(255,255,255,.06)', font: { family: "'JetBrains Mono','SF Mono',Menlo,monospace", size: 11 } }; }
 
   function drawBar(p){
     var cv = document.getElementById('cb-bar'); if(!cv || !chartOk()) return;
@@ -580,7 +584,7 @@
     var vals = [p.p_cut50, p.p_cut25, p.p_hold, p.p_hike25, p.p_hike50].map(function(v){ return Math.round(Number(v) * 1000) / 10; });
     charts.push(new Chart(cv, {
       type: 'bar',
-      data: { labels: labels, datasets: [{ data: vals, backgroundColor: [C_CUT, 'rgba(255,69,58,.6)', C_HOLD, 'rgba(48,209,88,.6)', C_HIKE], borderRadius: 6, maxBarThickness: 46 }] },
+      data: { labels: labels, datasets: [{ data: vals, backgroundColor: [cCut(), 'rgba(' + kcol('red-rgb', '255,69,58') + ',.6)', C_HOLD, 'rgba(' + kcol('green-rgb', '48,209,88') + ',.6)', cHike()], borderRadius: 6, maxBarThickness: 46 }] },
       options: { responsive: true, maintainAspectRatio: false, animation: false,
         plugins: { legend: { display: false }, tooltip: { callbacks: { label: function(c){ return c.parsed.y + ' %'; } } } },
         scales: { y: { min: 0, max: 100, ticks: { color: d.color, font: d.font, callback: function(v){ return v + ' %'; } }, grid: { color: d.grid } },
@@ -606,9 +610,9 @@
     charts.push(new Chart(cv, {
       type: 'line',
       data: { labels: labels, datasets: [
-        ds(lbl('Baisse', 'Cut'), C_CUT, function(x){ return Number(x.p_cut25) + Number(x.p_cut50); }),
+        ds(lbl('Baisse', 'Cut'), cCut(), function(x){ return Number(x.p_cut25) + Number(x.p_cut50); }),
         ds(lbl('Pause', 'Hold'), C_HOLD, function(x){ return Number(x.p_hold); }),
-        ds(lbl('Hausse', 'Hike'), C_HIKE, function(x){ return Number(x.p_hike25) + Number(x.p_hike50); })
+        ds(lbl('Hausse', 'Hike'), cHike(), function(x){ return Number(x.p_hike25) + Number(x.p_hike50); })
       ] },
       options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
         plugins: { legend: { labels: { color: d.color, boxWidth: 10, font: d.font } }, tooltip: { callbacks: { label: function(c){ return c.dataset.label + ' : ' + c.parsed.y + ' %'; } } } },
@@ -981,10 +985,12 @@
     { cur: 'USD', flag: '🇺🇸', fr: 'Indice dollar · ICE',        en: 'US dollar index · ICE', label: 'USD (DXY)' }
   ];
   var META = {}; CURS.forEach(function(c){ META[c.cur] = c; });
+  // Karva L2d : couleur lue dans les variables CSS au moment de l'affichage (valeur de secours = couleur actuelle)
+  function kcol(n, fb){ try { return getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim() || fb; } catch(e){ return fb; } }
   var SERIES = [
-    { key: 'net',    color: '#ff9f0a', fr: 'Non-commerciaux (Legacy)', en: 'Non-commercials (Legacy)' },
-    { key: 'lev_net', color: '#0a84ff', fr: 'Leveraged funds (TFF)',   en: 'Leveraged funds (TFF)' },
-    { key: 'am_net',  color: '#bf5af2', fr: 'Asset managers (TFF)',    en: 'Asset managers (TFF)' }
+    { key: 'net',    get color(){ return kcol('orange', '#ff9f0a'); }, fr: 'Non-commerciaux (Legacy)', en: 'Non-commercials (Legacy)' },
+    { key: 'lev_net', get color(){ return kcol('blue', '#0a84ff'); }, fr: 'Leveraged funds (TFF)',   en: 'Leveraged funds (TFF)' },
+    { key: 'am_net',  get color(){ return kcol('purple', '#bf5af2'); }, fr: 'Asset managers (TFF)',    en: 'Asset managers (TFF)' }
   ];
 
   var data = null, loadError = null, loading = false, hasTff = true;
@@ -1213,7 +1219,7 @@
       var cat = CATS.filter(function(c){ return c.net === netKey; })[0];
       return s.map(function(r){ var v = cat ? pctOf(r, cat) : null; return v === null ? null : Math.round(v * 10) / 10; });
     };
-    var d = { color: '#aeaeb2', grid: 'rgba(255,255,255,.06)', font: { family: "'JetBrains Mono','SF Mono',Menlo,monospace", size: 11 } };
+    var d = { color: kcol('text2', '#aeaeb2'), grid: 'rgba(255,255,255,.06)', font: { family: "'JetBrains Mono','SF Mono',Menlo,monospace", size: 11 } };
     var narrow = window.innerWidth < 640;
     var labels = s.map(function(r){ return fmtDay(utc(r.report_date), { day: undefined, month: 'short', year: '2-digit' }); });
     var tipTitle = function(items){ return items.length ? fmtDate(s[items[0].dataIndex].report_date) : ''; };
@@ -1973,7 +1979,11 @@
   ];
   var CAT_LBL = {}; CATS.forEach(function(c){ CAT_LBL[c.id] = c; });
   var PENDING = {};
-  var C_BASE = '#0a84ff', C_QUOTE = '#bf5af2', C_DIFF = '#ff9f0a', C_TOT = '#ff9f0a';
+  // Karva L2d : couleur lue dans les variables CSS au moment de l'affichage (valeur de secours = couleur actuelle)
+  function kcol(n, fb){ try { return getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim() || fb; } catch(e){ return fb; } }
+  function cBase(){ return kcol('blue', '#0a84ff'); }
+  function cQuote(){ return kcol('purple', '#bf5af2'); }
+  function cAcc(){ return kcol('orange', '#ff9f0a'); }   // score total et écart de paire
 
   var data = null, loading = false, loadError = null;   // data = { hist, last, details, names }
   var selected = null, sortBy = 'score', pair = { base: 'EUR', quote: 'USD' };
@@ -2322,10 +2332,10 @@
       '<div class="md-kpi md-kpi-main"><div class="md-kpi-l">' + lbl('Var. 1 mois', '1-month chg.') + '</div><div class="md-kpi-v mono md-delta ' + t + '">' + (dd === null ? '—' : (t === 'up' ? '▲ ' : t === 'down' ? '▼ ' : '= ') + fmtScore(dd, true)) + '</div>' +
         (read ? '<div class="md-kpi-s">' + esc(read) + '</div>' : '') + '</div>' +
       '</div>' +
-      '<div class="cb-chart-card"><div class="cb-chart-title md-pair-title"><span>' + lbl('12 mois', '12 months') + ' · <span style="color:' + C_DIFF + '">■ ' + lbl('différentiel', 'differential') + '</span></span>' +
+      '<div class="cb-chart-card"><div class="cb-chart-title md-pair-title"><span>' + lbl('12 mois', '12 months') + ' · <span style="color:' + cAcc() + '">■ ' + lbl('différentiel', 'differential') + '</span></span>' +
         '<span class="md-pair-opts">' +
-          '<label><input type="checkbox" id="md-show-base"' + (pairShow.base ? ' checked' : '') + '> <span style="color:' + C_BASE + '">— ' + lbl('afficher ', 'show ') + b + ' (' + fmtScore(lb.now.total, true) + ')</span></label>' +
-          '<label><input type="checkbox" id="md-show-quote"' + (pairShow.quote ? ' checked' : '') + '> <span style="color:' + C_QUOTE + '">— ' + lbl('afficher ', 'show ') + q + ' (' + fmtScore(lq.now.total, true) + ')</span></label>' +
+          '<label><input type="checkbox" id="md-show-base"' + (pairShow.base ? ' checked' : '') + '> <span style="color:' + cBase() + '">— ' + lbl('afficher ', 'show ') + b + ' (' + fmtScore(lb.now.total, true) + ')</span></label>' +
+          '<label><input type="checkbox" id="md-show-quote"' + (pairShow.quote ? ' checked' : '') + '> <span style="color:' + cQuote() + '">— ' + lbl('afficher ', 'show ') + q + ' (' + fmtScore(lq.now.total, true) + ')</span></label>' +
         '</span></div>' +
         '<div class="cb-chart-box md-pair-box"><canvas id="md-pair-chart"></canvas></div></div>';
     return h + '</div>';
@@ -2426,7 +2436,7 @@
 
   // ── Graphiques ─────────────────────────────────────────────────────────────
   function baseOpts(rows, fmtTip){
-    var d = { color: '#aeaeb2', grid: 'rgba(255,255,255,.06)', font: { family: "'JetBrains Mono','SF Mono',Menlo,monospace", size: 11 } };
+    var d = { color: kcol('text2', '#aeaeb2'), grid: 'rgba(255,255,255,.06)', font: { family: "'JetBrains Mono','SF Mono',Menlo,monospace", size: 11 } };
     var narrow = window.innerWidth < 640;
     return {
       responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
@@ -2448,15 +2458,15 @@
     var rows = last12(c);
     var o = baseOpts(rows, function(x){ return x.dataset.label + ' : ' + fmtScore(x.parsed.y, true); });
     o.scales.y.suggestedMin = -30; o.scales.y.suggestedMax = 30;
-    var ds = [{ label: lbl('Score', 'Score'), data: rows.map(function(r){ return Number(r.total); }), borderColor: C_TOT, backgroundColor: 'rgba(255,159,10,.10)',
+    var ds = [{ label: lbl('Score', 'Score'), data: rows.map(function(r){ return Number(r.total); }), borderColor: cAcc(), backgroundColor: 'rgba(' + kcol('orange-rgb', '255,159,10') + ',.10)',
       fill: 'origin', borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: .15 }];
-    var catColors = { inflation: '#ff6b6b', emploi: '#64d2ff', croissance: '#30d158', sentiment: '#bf5af2' };
+    var catColors = { inflation: kcol('cat-inflation', '#ff6b6b'), emploi: kcol('cat-emploi', '#64d2ff'), croissance: kcol('green', '#30d158'), sentiment: kcol('purple', '#bf5af2') };
     CATS.forEach(function(k){
       if(!rows.some(function(r){ return isNum(r[k.id]); })) return;
       ds.push({ label: lbl(k.fr, k.en), data: rows.map(function(r){ return isNum(r[k.id]) ? Number(r[k.id]) : null; }), borderColor: catColors[k.id],
         borderWidth: 1, borderDash: [4, 3], pointRadius: 0, pointHoverRadius: 2, tension: .15, spanGaps: true });
     });
-    o.plugins.legend = { display: true, position: 'bottom', labels: { color: '#aeaeb2', boxWidth: 12, boxHeight: 2, font: { size: 11 } } };
+    o.plugins.legend = { display: true, position: 'bottom', labels: { color: kcol('text2', '#aeaeb2'), boxWidth: 12, boxHeight: 2, font: { size: 11 } } };
     charts.detail = new Chart(cv, { type: 'line', data: { labels: labels(rows), datasets: ds }, options: o });
   }
 
@@ -2470,9 +2480,9 @@
     var o = baseOpts(rows, function(x){ return x.dataset.label + ' : ' + fmtScore(x.parsed.y, true); });
     charts.pair = new Chart(cv, { type: 'line', data: { labels: labels(rows), datasets: [
       { label: pair.base + '/' + pair.quote, data: rows.map(function(r){ return Number(r.total) - Number(byDate[r.score_date].total); }),
-        borderColor: C_DIFF, backgroundColor: 'rgba(255,159,10,.12)', fill: 'origin', borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: .15 },
-      { label: pair.base, data: rows.map(function(r){ return Number(r.total); }), borderColor: C_BASE, borderWidth: 1.2, pointRadius: 0, pointHoverRadius: 2, tension: .15, hidden: !pairShow.base },
-      { label: pair.quote, data: rows.map(function(r){ return Number(byDate[r.score_date].total); }), borderColor: C_QUOTE, borderWidth: 1.2, pointRadius: 0, pointHoverRadius: 2, tension: .15, hidden: !pairShow.quote }
+        borderColor: cAcc(), backgroundColor: 'rgba(' + kcol('orange-rgb', '255,159,10') + ',.12)', fill: 'origin', borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: .15 },
+      { label: pair.base, data: rows.map(function(r){ return Number(r.total); }), borderColor: cBase(), borderWidth: 1.2, pointRadius: 0, pointHoverRadius: 2, tension: .15, hidden: !pairShow.base },
+      { label: pair.quote, data: rows.map(function(r){ return Number(byDate[r.score_date].total); }), borderColor: cQuote(), borderWidth: 1.2, pointRadius: 0, pointHoverRadius: 2, tension: .15, hidden: !pairShow.quote }
     ] }, options: o });
   }
 
@@ -3547,7 +3557,7 @@
       return '<tr class="ss-hrow' + (k === pair ? ' sel' : '') + '" data-ss-pair="' + esc(k) + '" tabindex="0"><th>' + esc(k) + '</th>' +
         data.pairs[k].stats[win].map(function(s, i){
           var a = (num(s.avg) && max) ? (0.10 + 0.55 * Math.abs(s.avg) / max).toFixed(2) : 0;
-          var bg = !num(s.avg) || s.avg === 0 ? 'transparent' : (s.avg > 0 ? 'rgba(48,209,88,' + a + ')' : 'rgba(255,69,58,' + a + ')');
+          var bg = !num(s.avg) || s.avg === 0 ? 'transparent' : (s.avg > 0 ? 'rgba(var(--green-rgb),' + a + ')' : 'rgba(var(--red-rgb),' + a + ')');
           return '<td class="' + (i === m0 ? 'ss-cur' : '') + '" style="background:' + bg + '" title="' + esc(k + ' · ' + MONTHS_LONG()[i] + ' : ' + pct(s.avg, 2) + ' · ' + (num(s.upPct) ? s.upPct + ' %' : '—')) + '">' + pct(s.avg).replace(/\s?%$/, '') + '</td>';
         }).join('') + '</tr>';
     }).join('');
