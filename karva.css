@@ -1,0 +1,51 @@
+/* ═════════════════════════════════════════════════════════════════════════════
+   KARVA — thème « Observatoire » (lot L1)
+   S'applique UNIQUEMENT sous <html class="karva"> : la classe est posée par
+   karva.js pour le compte admin (vérifié côté serveur). Les clients gardent le
+   thème actuel. Ce lot ne change que les variables de base et les polices ;
+   les couleurs écrites en dur seront reprises au lot L2.
+   Polices : Inter et JetBrains Mono (SIL OFL, voir fonts/LICENSE-*.txt),
+   hébergées sur le site, téléchargées seulement quand le thème est actif.
+   ═════════════════════════════════════════════════════════════════════════════ */
+
+@font-face {
+  font-family: 'Karva Inter';
+  src: url('/fonts/inter-latin-wght.woff2') format('woff2');
+  font-weight: 100 900; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'Karva Mono';
+  src: url('/fonts/jetbrains-mono-latin-wght.woff2') format('woff2');
+  font-weight: 100 800; font-style: normal; font-display: swap;
+}
+
+html.karva {
+  /* Fonds (du plus sombre au plus clair) */
+  --bg:      #0B1220;
+  --bg1:     #0F1828;
+  --bg2:     #142036;
+  --bg3:     #1C2A44;
+  --bg4:     #263652;
+  --sep:     rgba(170,195,230,.12);
+  /* Textes — contraste ≥ 4,6:1 sur tous les fonds ci-dessus */
+  --text:    #E8EEF7;
+  --text2:   #A3B1C6;
+  --text3:   #8593AB;
+  /* Accent : l'ancien orange devient le bleu glacier (nom de variable conservé) */
+  --orange:  #5CC8E6;
+  --orange2: #8AD8EE;
+  --green:   #4CC38A;
+  --red:     #F07A6A;
+  --blue:    #6EA8FE;
+  --purple:  #B79CF2;
+  /* Nouvelles variables Karva (utilisées à partir du lot L2) */
+  --accent:  #5CC8E6;
+  --warn:    #E8B04B;
+  --up:      #4CC38A;
+  --down:    #F07A6A;
+  --font-sans: 'Karva Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Karva Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  color-scheme: dark;
+}
+html.karva body { font-family: var(--font-sans); }
+html.karva ::selection { background: rgba(92,200,230,.3); }

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Karva — maquette du globe (fictif)</title>
+<style>
+:root{
+  --bg:#0B1220; --s1:#111A2B; --s2:#17223A; --line:rgba(170,195,230,.12);
+  --text:#E8EEF7; --text2:#A3B1C6; --text3:#7C8BA3;
+  --accent:#5CC8E6; --up:#4CC38A; --down:#F07A6A; --warn:#E8B04B;
+  --kg-sphere:#0F1B30; --kg-sphere-hi:#1A2C4A; --kg-halo:rgba(92,200,230,.06); --kg-rim:rgba(92,200,230,.35);
+  --kg-grid:rgba(160,190,230,.16); --kg-equator:rgba(92,200,230,.35); --kg-dot:#5CC8E6; --kg-dot-rim:#0B1220;
+  --mono:'JetBrains Mono',ui-monospace,Menlo,monospace; --sans:'Inter',system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:15px/1.5 var(--sans);padding:24px}
+.demo-flag{display:inline-block;font-size:.75rem;color:#1a1206;background:var(--warn);border-radius:6px;padding:3px 8px;font-weight:700;margin-bottom:12px}
+h1{font-size:1.35rem;letter-spacing:-.01em;margin-bottom:4px}
+.sub{color:var(--text2);margin-bottom:18px;max-width:760px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.seg{display:inline-flex;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{background:none;border:0;color:var(--text2);font:600 .8rem var(--sans);padding:6px 12px;border-radius:7px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:rgba(92,200,230,.14);color:var(--accent)}
+.seg button:focus-visible,.kg-zone:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.layout{display:grid;grid-template-columns:minmax(300px,460px) 1fr;gap:20px;align-items:start}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:16px}
+.globe-wrap{touch-action:none;cursor:grab;user-select:none}
+.globe-wrap:active{cursor:grabbing}
+.kg-svg{width:100%;height:auto;display:block}
+.kg-lbl{fill:var(--text);font:700 11px var(--mono);paint-order:stroke;stroke:var(--bg);stroke-width:3px}
+.kg-zone{cursor:pointer}
+.kg-zone.sel .kg-lbl{fill:var(--accent)}
+.kg-pulse{animation:pulse 2.4s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes pulse{0%{opacity:.9;transform:scale(.6)}100%{opacity:0;transform:scale(1.8)}}
+@media (prefers-reduced-motion:reduce){.kg-pulse{animation:none}}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.78rem;color:var(--text2);margin-top:10px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.det h2{font-size:1.05rem;margin-bottom:2px}
+.det .muted{color:var(--text3);font-size:.8rem}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin-top:14px;font-size:.9rem}
+.kv dt{color:var(--text2)}
+.kv dd{font-family:var(--mono);text-align:right}
+.kv .adm{color:var(--warn)}
+.pill{font:600 .7rem var(--sans);border-radius:999px;padding:2px 8px;border:1px solid var(--line);color:var(--text2)}
+.climate{margin-bottom:12px;font-size:.85rem;color:var(--text2)}
+.climate b{color:var(--down)}
+table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:16px}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--text3);font-weight:600;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em}
+td.n{font-family:var(--mono);text-align:right}
+tr.sel td{background:rgba(92,200,230,.06)}
+.note{color:var(--text3);font-size:.78rem;margin-top:12px}
+/* Mobile : le globe devient une vignette, la liste prend le relais */
+@media (max-width:760px){
+  .layout{grid-template-columns:1fr}
+  .globe-wrap{max-width:240px;margin:0 auto}
+}
+</style>
+</head>
+<body>
+<span class="demo-flag">MAQUETTE — valeurs fictives</span>
+<h1>Globe des 8 zones monétaires</h1>
+<p class="sub">Glisser pour tourner, cliquer (ou Tab + Entrée) sur une zone pour la centrer. Le sélecteur « Voir comme » montre ce qu'un client et l'admin verraient : les couches admin n'arrivent jamais dans le navigateur d'un client.</p>
+
+<div class="bar">
+  <div class="seg" role="group" aria-label="Voir comme">
+    <button type="button" data-role="client" aria-pressed="true">Voir comme : client</button>
+    <button type="button" data-role="admin" aria-pressed="false">admin</button>
+  </div>
+  <div class="seg" role="group" aria-label="Rotation">
+    <button type="button" id="spin" aria-pressed="true">Rotation auto</button>
+  </div>
+</div>
+
+<div class="layout">
+  <div class="card">
+    <div id="climate" class="climate" hidden>Climat de marché (admin) : <b>prudence (risk-off modéré)</b></div>
+    <div class="globe-wrap" id="globe"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="card det" id="detail"></div>
+</div>
+
+<script src="globe-core.js"></script>
+<script>
+(function(){
+  var role='client', sel='EUR', rot={lat:28,lon:-10}, spin=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var g=document.getElementById('globe'), det=document.getElementById('detail');
+  document.getElementById('spin').setAttribute('aria-pressed', String(spin));
+
+  function legend(){
+    var l='<span><i style="background:var(--kg-dot)"></i>Zone</span><span><i style="border:1.5px solid var(--warn)"></i>Réunion dans moins de 7 jours</span>';
+    if(role==='admin') l='<span><i style="background:var(--up)"></i>Score macro en hausse</span><span><i style="background:var(--down)"></i>en baisse</span><span><i style="border:1.5px solid var(--warn)"></i>Réunion &lt; 7 j</span><span class="pill">admin</span>';
+    document.getElementById('legend').innerHTML=l;
+    document.getElementById('climate').hidden = role!=='admin';
+  }
+  function draw(){ g.innerHTML=KG.svg({size:420,rot:rot,role:role,selected:sel}); }
+  function detail(){
+    var z=KG.ZONES.filter(function(x){return x.cur===sel;})[0], d=KG.DEMO[sel];
+    var h='<h2>'+z.fr+' · '+z.cur+'</h2><div class="muted">Banque centrale : '+z.bank+'</div><dl class="kv">'+
+      '<dt>Taux directeur</dt><dd>'+(d.rate||'<span class="muted">'+d.rateNote+'</span>')+'</dd>'+
+      '<dt>Prochaine réunion</dt><dd>'+d.next+(d.soon?' <span class="pill" style="color:var(--warn)">bientôt</span>':'')+'</dd>'+
+      '<dt>Positionnement (COT, % long)</dt><dd>'+d.cot+' %</dd>'+
+      '<dt>Dernière publication</dt><dd>'+d.pub+'</dd>';
+    if(role==='admin') h+='<dt class="adm">Score macro · admin</dt><dd class="adm">'+(d.score>0?'+':'')+d.score.toFixed(1)+'</dd>';
+    h+='</dl>';
+    h+='<table aria-label="Les 8 zones (liste équivalente au globe)"><thead><tr><th>Zone</th><th style="text-align:right">Taux</th><th style="text-align:right">Réunion</th><th style="text-align:right">COT</th>'+(role==='admin'?'<th style="text-align:right">Score</th>':'')+'</tr></thead><tbody>';
+    KG.ZONES.forEach(function(x){ var v=KG.DEMO[x.cur];
+      h+='<tr class="'+(x.cur===sel?'sel':'')+'"><td><button type="button" class="pill" data-go="'+x.cur+'" style="background:none;cursor:pointer;color:var(--text)">'+x.cur+'</button> '+x.bank+'</td><td class="n">'+(v.rate||'—')+'</td><td class="n">'+v.next+'</td><td class="n">'+v.cot+' %</td>'+(role==='admin'?'<td class="n">'+(v.score>0?'+':'')+v.score.toFixed(1)+'</td>':'')+'</tr>'; });
+    h+='</tbody></table><p class="note">Sources en production : taux = BIS / banques centrales · réunions = calendriers officiels · COT = CFTC · publications = instituts officiels. Rien sous licence non accordée (Polymarket, Dukascopy, TradingView, Myfxbook) n\'apparaît sur le globe.</p>';
+    det.innerHTML=h;
+  }
+  function goTo(cur){
+    sel=cur; var z=KG.ZONES.filter(function(x){return x.cur===cur;})[0];
+    var from={lat:rot.lat,lon:rot.lon}, to={lat:Math.max(-50,Math.min(50,z.lat*.7)),lon:z.lon};
+    var dl=((to.lon-from.lon+540)%360)-180, t0=performance.now(), dur=spin?650:0;
+    detail();
+    (function step(now){ var k=dur?Math.min(1,(now-t0)/dur):1, e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+      rot={lat:from.lat+(to.lat-from.lat)*e, lon:from.lon+dl*e}; draw(); if(k<1) requestAnimationFrame(step); })(t0);
+    paused=true;
+  }
+  var dragging=false, paused=false, px=0, py=0;
+  g.addEventListener('pointerdown',function(e){ if(e.target.closest('.kg-zone')) return; dragging=true; paused=true; px=e.clientX; py=e.clientY; g.setPointerCapture(e.pointerId); });
+  g.addEventListener('pointermove',function(e){ if(!dragging) return; rot.lon-=(e.clientX-px)*.4; rot.lat=Math.max(-60,Math.min(60,rot.lat+(e.clientY-py)*.4)); px=e.clientX; py=e.clientY; draw(); });
+  g.addEventListener('pointerup',function(){ dragging=false; });
+  g.addEventListener('click',function(e){ var z=e.target.closest('.kg-zone'); if(z) goTo(z.getAttribute('data-cur')); });
+  g.addEventListener('keydown',function(e){ var z=e.target.closest('.kg-zone'); if(z&&(e.key==='Enter'||e.key===' ')){ e.preventDefault(); goTo(z.getAttribute('data-cur')); } });
+  g.addEventListener('focusin',function(){ paused=true; });   // pas de rotation pendant la navigation clavier
+  det.addEventListener('click',function(e){ var b=e.target.closest('[data-go]'); if(b) goTo(b.getAttribute('data-go')); });
+  document.querySelectorAll('[data-role]').forEach(function(b){ b.addEventListener('click',function(){
+    role=b.getAttribute('data-role');
+    document.querySelectorAll('[data-role]').forEach(function(x){ x.setAttribute('aria-pressed', String(x===b)); });
+    legend(); draw(); detail(); }); });
+  document.getElementById('spin').addEventListener('click',function(){ spin=!spin; paused=false; this.setAttribute('aria-pressed',String(spin)); });
+  (function tick(){ if(spin&&!paused&&!dragging&&!document.hidden){ rot.lon+=.08; draw(); } requestAnimationFrame(tick); })();
+  legend(); draw(); detail();
+})();
+</script>
+</body>
+</html>

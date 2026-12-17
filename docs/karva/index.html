@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Karva — pistes de direction artistique (maquettes)</title>
+<style>
+/* Polices de la maquette : approximations système (en production : fichiers auto-hébergés,
+   licence SIL OFL — Inter, JetBrains Mono, Source Serif 4, Space Grotesk). */
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#2a2d33;color:#ddd;font:14px/1.5 system-ui,-apple-system,sans-serif;padding:24px}
+.page-h{max-width:1240px;margin:0 auto 18px}
+.page-h h1{font-size:1.3rem;color:#fff}
+.page-h p{color:#aab}
+.flag{display:inline-block;font-size:.72rem;color:#1a1206;background:#E8B04B;border-radius:6px;padding:2px 8px;font-weight:700;margin-right:6px}
+nav.jump{margin-top:8px}
+nav.jump a{color:#9cd;margin-right:14px}
+
+.piste{max-width:1240px;margin:0 auto 40px}
+.piste-h{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px;color:#fff}
+.piste-h h2{font-size:1.15rem}
+.piste-h span{color:#aab;font-size:.85rem}
+.swatches{display:flex;gap:6px;margin:6px 0 12px;flex-wrap:wrap}
+.swatches i{display:inline-flex;align-items:flex-end;width:74px;height:44px;border-radius:8px;font:600 9.5px ui-monospace,Menlo,monospace;padding:4px 5px;border:1px solid rgba(255,255,255,.12)}
+.duo{display:grid;grid-template-columns:1fr 1.25fr;gap:16px}
+@media(max-width:1000px){.duo{grid-template-columns:1fr}}
+
+/* ── Variables par piste ── */
+.t{background:var(--bg);color:var(--text);font-family:var(--sans);border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.ta{--bg:#0B1220;--s1:#111A2B;--s2:#17223A;--line:rgba(170,195,230,.12);--text:#E8EEF7;--text2:#A3B1C6;--text3:#7C8BA3;--accent:#5CC8E6;--on-accent:#06212B;--up:#4CC38A;--down:#F07A6A;--warn:#E8B04B;
+  --kg-sphere:#0F1B30;--kg-sphere-hi:#1A2C4A;--kg-halo:rgba(92,200,230,.06);--kg-rim:rgba(92,200,230,.35);--kg-grid:rgba(160,190,230,.16);--kg-equator:rgba(92,200,230,.35);--kg-dot:#5CC8E6;--kg-dot-rim:#0B1220;
+  --sans:'Inter',system-ui,-apple-system,sans-serif;--title:var(--sans);--mono:'JetBrains Mono',ui-monospace,Menlo,monospace;--tw:700;--tls:-.02em}
+.tb{--bg:#F5F2EA;--s1:#FFFFFF;--s2:#EEE9DD;--line:rgba(27,35,51,.12);--text:#1B2333;--text2:#4A5468;--text3:#5E6678;--accent:#1F4E79;--on-accent:#FFFFFF;--up:#1E7B4F;--down:#B23B2E;--warn:#855A0C;
+  --kg-sphere:#E9E3D4;--kg-sphere-hi:#FBF8F1;--kg-halo:rgba(31,78,121,.05);--kg-rim:rgba(31,78,121,.45);--kg-grid:rgba(31,78,121,.16);--kg-equator:rgba(31,78,121,.4);--kg-dot:#1F4E79;--kg-dot-rim:#F5F2EA;
+  --sans:'Inter',system-ui,-apple-system,sans-serif;--title:'Source Serif 4',Charter,Georgia,serif;--mono:'JetBrains Mono',ui-monospace,Menlo,monospace;--tw:600;--tls:-.01em}
+.tc{--bg:#15171C;--s1:#1D2027;--s2:#262A33;--line:rgba(255,255,255,.09);--text:#F2F1EE;--text2:#B4B2AC;--text3:#8A8882;--accent:#E8915A;--on-accent:#24130A;--up:#5BC58C;--down:#EF6F6F;--warn:#E8C25A;
+  --kg-sphere:#1B1E24;--kg-sphere-hi:#2A2E37;--kg-halo:rgba(232,145,90,.07);--kg-rim:rgba(232,145,90,.4);--kg-grid:rgba(255,255,255,.1);--kg-equator:rgba(232,145,90,.45);--kg-dot:#E8915A;--kg-dot-rim:#15171C;
+  --sans:'Inter',system-ui,-apple-system,sans-serif;--title:'Space Grotesk',ui-rounded,system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,Menlo,monospace;--tw:700;--tls:-.03em}
+
+/* ── Composants communs ── */
+.top{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:8px;font:var(--tw) 1.05rem var(--title);letter-spacing:var(--tls)}
+.logo svg{width:22px;height:22px}
+.sp{flex:1}
+.lnk{color:var(--text2);font-size:.8rem}
+.btn{font:600 .78rem var(--sans);border-radius:9px;padding:7px 12px;border:1px solid var(--line);background:transparent;color:var(--text)}
+.btn.p{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.mono{font-family:var(--mono)}
+.mut{color:var(--text3)}
+.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}
+
+/* Landing */
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:8px;align-items:center;padding:26px 20px 18px}
+.eyebrow{font:600 .68rem var(--sans);text-transform:uppercase;letter-spacing:.12em;color:var(--accent);margin-bottom:10px}
+.h1{font:var(--tw) 1.75rem/1.12 var(--title);letter-spacing:var(--tls);margin-bottom:10px}
+.lead{color:var(--text2);font-size:.86rem;margin-bottom:14px}
+.ctas{display:flex;gap:8px;flex-wrap:wrap}
+.re{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px;color:var(--text3);font-size:.72rem}
+.hero .kg-svg{width:100%;max-width:240px;display:block;margin:0 auto}
+.kg-lbl{fill:var(--text);font:700 10px var(--mono);paint-order:stroke;stroke:var(--bg);stroke-width:3px}
+.strip{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border-top:1px solid var(--line)}
+.strip div{background:var(--bg);padding:12px 14px;font-size:.75rem;color:var(--text2)}
+.strip b{display:block;color:var(--text);font:600 .8rem var(--sans);margin-bottom:2px}
+
+/* Vue d'ensemble */
+.tabs{display:flex;gap:4px;padding:8px 16px;border-bottom:1px solid var(--line);overflow:hidden;white-space:nowrap}
+.tab{font:600 .72rem var(--sans);color:var(--text2);padding:5px 9px;border-radius:7px}
+.tab.on{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+.ov{padding:14px 16px;display:grid;grid-template-columns:200px 1fr;gap:12px}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:12px}
+.card h3{font:600 .7rem var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--text3);margin-bottom:8px}
+.ov .kg-svg{width:100%}
+.ret li{list-style:none;font-size:.8rem;padding:5px 0;border-bottom:1px solid var(--line);display:flex;gap:8px}
+.ret li:last-child{border:0}
+.ret .ic{width:16px;flex:none;text-align:center;font-weight:700}
+.tbl{width:100%;border-collapse:collapse;font-size:.74rem}
+.tbl td,.tbl th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:left}
+.tbl th{color:var(--text3);font-weight:600;font-size:.64rem;text-transform:uppercase;letter-spacing:.05em}
+.tbl td.n{text-align:right;font-family:var(--mono)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.fresh{font-size:.68rem;color:var(--text3);margin-bottom:8px}
+.fresh i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--up);margin:0 4px 0 8px}
+.bar{height:6px;border-radius:3px;background:var(--s2);overflow:hidden;margin-top:3px}
+.bar span{display:block;height:100%;background:var(--accent)}
+.tone{padding:10px 16px;border-top:1px solid var(--line);font-size:.75rem;color:var(--text2)}
+</style>
+</head>
+<body>
+<div class="page-h">
+  <h1><span class="flag">MAQUETTE</span>Karva — 3 pistes de direction artistique</h1>
+  <p>À gauche : la landing publique (toujours en anglais). À droite : la Vue d'ensemble de l'espace Marchés (vue client, en français). Toutes les valeurs sont fictives. Polices approchées par celles du système.</p>
+  <nav class="jump"><a href="#a">A · Observatoire (recommandée)</a><a href="#b">B · Atlas</a><a href="#c">C · Cuivre</a><a href="globe.html">Démo du globe →</a></nav>
+</div>
+<div id="out"></div>
+
+<script src="globe-core.js"></script>
+<script>
+(function(){
+  var P = [
+    { id:'a', cls:'ta', name:'A · Observatoire', tag:'nuit bleue, accent glacier — calme, précis, « tour de contrôle »',
+      fonts:'Inter (texte et titres) · JetBrains Mono (chiffres)',
+      sw:[['#0B1220','fond'],['#111A2B','surface'],['#E8EEF7','texte'],['#5CC8E6','accent'],['#4CC38A','hausse'],['#F07A6A','baisse'],['#E8B04B','alerte']],
+      tone:'Ton : factuel et posé. On constate, on ne crie pas. « La BoE se réunit jeudi. » plutôt que « Alerte BoE ! ».' },
+    { id:'b', cls:'tb', name:'B · Atlas', tag:'papier clair, encre bleu de Prusse — éditorial, pédagogique, « note de recherche »',
+      fonts:'Source Serif 4 (titres) · Inter (texte) · JetBrains Mono (chiffres)',
+      sw:[['#F5F2EA','fond'],['#FFFFFF','surface'],['#1B2333','texte'],['#1F4E79','accent'],['#1E7B4F','hausse'],['#B23B2E','baisse'],["#855A0C","alerte"]],
+      tone:'Ton : explicatif. Chaque chiffre a sa phrase. Idéal pour apprendre, moins pour une lecture de nuit.' },
+    { id:'c', cls:'tc', name:'C · Cuivre', tag:'graphite chaud, accent cuivre — direct, énergique, garde le lien avec l\'orange actuel',
+      fonts:'Space Grotesk (titres) · Inter (texte) · JetBrains Mono (chiffres)',
+      sw:[['#15171C','fond'],['#1D2027','surface'],['#F2F1EE','texte'],['#E8915A','accent'],['#5BC58C','hausse'],['#EF6F6F','baisse'],['#E8C25A','alerte']],
+      tone:'Ton : direct et tutoiement. Transition douce pour les clients actuels (l\'orange devient cuivre).' }
+  ];
+  var mark = '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9.5" stroke="var(--accent)" stroke-width="2"/><path d="M12 2.5c-4 3-4 16 0 19" stroke="var(--accent)" stroke-width="1.6"/><path d="M3 12h18" stroke="var(--text3)" stroke-width="1"/><circle cx="16.4" cy="8.6" r="2.2" fill="var(--warn)"/></svg>';
+
+  function landing(p){
+    return '<div class="t '+p.cls+'">'+
+      '<div class="top"><div class="logo">'+mark+'karva</div><div class="sp"></div><span class="lnk">Markets</span><span class="lnk">Journal</span><span class="lnk">Pricing</span><span class="btn">Log in</span><span class="btn p">Free trial</span></div>'+
+      '<div class="hero"><div>'+
+        '<div class="eyebrow">FX macro terminal + trading journal</div>'+
+        '<div class="h1">The 8 major currencies, read in 5 seconds.</div>'+
+        '<div class="lead">Policy rates, central bank meetings, positioning and macro releases — from official sources, in plain words. Your trading journal sits right next to it.</div>'+
+        '<div class="ctas"><span class="btn p">Start free trial →</span><span class="btn">See the markets</span></div>'+
+        '<div class="re"><span>✓ No card required</span><span>✓ Official sources, cited</span><span>✓ Not investment advice</span></div>'+
+      '</div><div>'+KG.svg({size:260,rot:{lat:30,lon:-5},role:'client'})+'<div class="mut" style="text-align:center;font-size:.66rem">Sample data</div></div></div>'+
+      '<div class="strip"><div><b>Central banks</b>Rates, next meetings, 2-year history.</div><div><b>Positioning</b>CFTC COT as simple % long.</div><div><b>Journal</b>R-based stats, calendar, screenshots.</div></div>'+
+      '</div>';
+  }
+  function overview(p){
+    return '<div class="t '+p.cls+'">'+
+      '<div class="top"><div class="logo">'+mark+'karva</div><span class="btn p" style="padding:4px 9px">Marchés</span><span class="btn" style="padding:4px 9px">Journal</span><div class="sp"></div><span class="lnk">FR · EUR</span></div>'+
+      '<div class="tabs"><span class="tab on">Vue d\'ensemble</span><span class="tab">Banques centrales</span><span class="tab">Positionnement</span><span class="tab">Macro par pays</span><span class="tab">Calendrier</span></div>'+
+      '<div style="padding:12px 16px 0"><div class="fresh">Mis à jour<i></i>Taux il y a 2 h<i></i>COT samedi<i></i>Macro il y a 35 min</div></div>'+
+      '<div class="ov" style="padding-top:0">'+
+        '<div class="card"><h3>8 zones</h3>'+KG.svg({size:200,rot:{lat:32,lon:10},role:'client',selected:'GBP'})+'</div>'+
+        '<div><div class="card"><h3>À retenir aujourd\'hui</h3><ul class="ret">'+
+          '<li><span class="ic warn">●</span><span><b>BoE jeudi 17.12</b> · taux actuel <span class="mono">3,75 %</span></span></li>'+
+          '<li><span class="ic warn">●</span><span><b>BoJ vendredi 18.12</b> · date et lien officiels</span></li>'+
+          '<li><span class="ic up">↗</span><span>Inflation US <span class="mono">2,9 %</span>, au-dessus de la précédente</span></li>'+
+          '<li><span class="ic">◐</span><span>Positionnement le plus marqué : <b>EUR</b> <span class="mono">61 %</span> long, <b>CHF</b> <span class="mono">33 %</span></span></li>'+
+        '</ul></div>'+
+        '<div class="row2"><div class="card"><h3>Banques centrales</h3><table class="tbl"><tr><th>Zone</th><th style="text-align:right">Taux</th><th style="text-align:right">Réunion</th></tr>'+
+          '<tr><td>USD Fed</td><td class="n">3,75 %</td><td class="n">27.01</td></tr><tr><td>EUR BCE</td><td class="n">2,00 %</td><td class="n">05.02</td></tr><tr><td>GBP BoE</td><td class="n">3,75 %</td><td class="n warn">17.12</td></tr></table></div>'+
+        '<div class="card"><h3>Positionnement COT</h3>'+
+          '<div style="font-size:.74rem">EUR <span class="mono" style="float:right">61 % long</span><div class="bar"><span style="width:61%"></span></div></div>'+
+          '<div style="font-size:.74rem;margin-top:8px">JPY <span class="mono" style="float:right">57 % long</span><div class="bar"><span style="width:57%"></span></div></div>'+
+          '<div style="font-size:.74rem;margin-top:8px">CHF <span class="mono" style="float:right">33 % long</span><div class="bar"><span style="width:33%"></span></div></div></div></div>'+
+        '</div></div>'+
+      '<div class="tone">'+p.tone+'</div></div>';
+  }
+  document.getElementById('out').innerHTML = P.map(function(p){
+    return '<section class="piste" id="'+p.id+'"><div class="piste-h"><h2>'+p.name+'</h2><span>'+p.tag+'</span></div>'+
+      '<div style="color:#aab;font-size:.8rem">Typographies : '+p.fonts+'</div>'+
+      '<div class="swatches">'+p.sw.map(function(s){ var dark=parseInt(s[0].slice(1,3),16)<128; return '<i style="background:'+s[0]+';color:'+(dark?'#fff':'#111')+'">'+s[0]+'<br>'+s[1]+'</i>'; }).join('')+'</div>'+
+      '<div class="duo">'+landing(p)+overview(p)+'</div></section>';
+  }).join('');
+})();
+</script>
+</body>
+</html>
