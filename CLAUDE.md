@@ -25,6 +25,16 @@
 - Toujours présenter un plan (fichiers touchés, migration éventuelle, comportement)
   et **attendre l'OK explicite de l'utilisateur avant d'écrire du code**.
 
+## 🚀 Commit + push automatique
+
+- Une fois une modification **terminée et vérifiée** (et validée par l'utilisateur
+  si elle demandait son OK), faire **commit + push automatiquement**, sans redemander.
+- Stager **uniquement les fichiers liés au travail en cours** (`git add` ciblé) : ne
+  jamais embarquer des fichiers non liés ou modifiés par une autre session.
+- Message de commit **en français**.
+- **Ne pas** committer si la tâche est incomplète ou en cas de doute sur l'impact
+  sur les données (règle n°1) : demander d'abord.
+
 ## 🧪 Tests : preview locale, sans connexion de l'utilisateur
 
 - **Ne jamais demander à l'utilisateur de se connecter ou de se déconnecter** dans le
